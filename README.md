@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.2.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.3.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -8,7 +8,7 @@ Instale Python 3.11+ e Microsoft Edge WebView2 Runtime. Se desejar Ollama, inici
 Configure os modelos e chaves na interface ou pelas variáveis OPENAI_API_KEY, GEMINI_API_KEY, INFINITY_GPT_MODEL, INFINITY_GEMINI_MODEL, INFINITY_OLLAMA_MODEL. Não publique credenciais. Autorize acesso remoto por projeto apenas quando desejar transmitir dados aos provedores. Comece com um ciclo.
 
 ## Escopo atual
-Três agentes (planejador, especialista, revisor), projetos separados, SQLite, sessões individuais locais com renovação por limiar de caracteres, memória coletiva resumida, auditoria de cada chamada, cooldown de 60 s após HTTP 429, roteamento HTTP entre provedores autorizados, pausa/retomada e exportação Markdown. O contador aceita contribuições textuais revisadas e não exatamente duplicadas; isso não comprova qualidade absoluta ou execução de código. Não controla conversas originais do ChatGPT nem usa assinatura Plus como API. Cotas remotas continuam aplicáveis. Ollama depende do hardware.
+Três agentes base (planejador, especialista, revisor) e até oito especialistas adicionais por projeto, projetos separados, SQLite, sessões individuais locais com renovação por limiar de caracteres, memória coletiva resumida, auditoria de cada chamada, cooldown de 60 s após HTTP 429, roteamento HTTP entre provedores autorizados, pausa/retomada e exportação Markdown. O contador aceita contribuições textuais revisadas e não exatamente duplicadas; isso não comprova qualidade absoluta ou execução de código. Não controla conversas originais do ChatGPT nem usa assinatura Plus como API. Cotas remotas continuam aplicáveis. Ollama depende do hardware.
 
 ## Documentação e testes
 - [Arquitetura](docs/arquitetura.md)
@@ -18,6 +18,15 @@ Três agentes (planejador, especialista, revisor), projetos separados, SQLite, s
 - Execute `python -m unittest discover -s tests -v`.
 
 ## Limitações
-MVP textual; equipe dinâmica, imagens, documentos, aprendizagem adaptativa, orçamento avançado, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
+MVP textual; equipes planejadas por IA, imagens, documentos, aprendizagem adaptativa, orçamento avançado, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
 
 Dados locais em `%LOCALAPPDATA%/ArquitetoInfinity/`. Não publique banco, logs privados ou chaves.
+
+## Primeiro teste no Windows (v0.3)
+1. Baixe o ZIP da branch main e extraia em uma pasta nova. Se já possui dados, faça backup da pasta local antes de atualizar.
+2. Execute INSTALAR_WINDOWS.bat; é necessária instalação de Python e WebView2. Inicie Ollama separadamente e selecione um modelo instalado em Motores de IA.
+3. Crie um projeto com meta 1 e equipe básica, sem autorização remota. Confirme três respostas e um ciclo aceito se o revisor aprovar.
+4. Crie outro projeto de software com equipe automática ou manual. Confira os cinco agentes; adicione um especialista pelo botão + Especialista antes de iniciar.
+5. Confira as mensagens, auditoria, sessões e exportação Markdown. Feche e reabra para confirmar persistência. Só depois configure GPT/Gemini e autorize o envio remoto por projeto.
+
+Equipe automática usa palavras-chave e perfis fixos, não um planejador LLM. Especialistas executam em sequência antes do revisor; não há paralelismo intraequipe. APIs reais e instalação Windows ainda requerem validação local.
