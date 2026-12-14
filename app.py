@@ -72,9 +72,14 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
             elif path=='/api/remote-models': result=engine.providers.discover_remote(d['provider'],d.get('key',''))
+            elif path=='/api/auto-team': result=engine.auto_team(int(d['id']))
+            elif path=='/api/test-local':
+                with engine.diagnostic(): result=engine.providers.benchmark_local(d['model'],d.get('endpoint'))
+            elif path=='/api/test-remote':
+                with engine.diagnostic(): result=engine.providers.test_remote(d['provider'],d['model'],d.get('key',''))
             elif path=='/api/config':
                 with engine.lock:
-                    if engine.active: raise ValueError('Pause todos os projetos antes de alterar motores')
+                    if engine.active or engine.testing: raise ValueError('Pause os projetos e aguarde diagnósticos antes de alterar motores')
                     engine.providers.configure(d)
                 result={'ok':True}
             elif path=='/api/delivery': result=create_delivery(engine,int(d['id']),DATA/'deliveries')
