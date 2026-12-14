@@ -84,6 +84,32 @@ class Providers:
         else: diagnostics.append('Executável ollama não encontrado no PATH ou instalação padrão')
         return {'models':sorted(model_names(found),key=str.casefold),'endpoint':endpoint,'sources':sources,'diagnostics':diagnostics}
     def list_local(self): return self.discover_local()['models']
+    def discover_remote(self,provider,key=''):
+        # Explicit user action; never include credentials in URLs, logs, or responses.
+        if provider not in ('openai','gemini') or not isinstance(key,str) or len(key)>4096:
+            raise ValueError('Provedor ou chave inválida')
+        key=key.strip() or self.keys.get(provider,'')
+        if not key: raise ValueError('Cole a chave da API deste provedor antes de consultar')
+        if provider=='openai':
+            data=request_json('https://api.openai.com/v1/models',headers={'Authorization':'Bearer '+key})
+            if not isinstance(data,dict) or not isinstance(data.get('data'),list): raise ProviderError('Catálogo inválido')
+            names=model_names([x.get('id') for x in data['data'] if isinstance(x,dict)])
+            # GPT family and ChatGPT aliases; listing does not guarantee Responses compatibility.
+            return {'models':sorted([n for n in names if n.startswith(('gpt-','chatgpt-','chat-','o1','o3','o4'))],key=str.casefold),'note':'Catálogo autorizado. A listagem não garante compatibilidade com Responses API, saldo ou acesso à geração.'}
+        names=[]; page=''; seen=set()
+        for _ in range(20):
+            url='https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'
+            if page: url+='&pageToken='+urllib.parse.quote(page,safe='')
+            data=request_json(url,headers={'x-goog-api-key':key})
+            if not isinstance(data,dict) or not isinstance(data.get('models',[]),list): raise ProviderError('Catálogo inválido')
+            names.extend(x.get('name','').removeprefix('models/') for x in data.get('models',[]) if isinstance(x,dict) and isinstance(x.get('name'),str) and 'generateContent' in x.get('supportedGenerationMethods',[]))
+            page=data.get('nextPageToken','')
+            if not page: break
+            if not isinstance(page,str) or page in seen: raise ProviderError('Paginação do catálogo inválida')
+            seen.add(page)
+        else: raise ProviderError('Catálogo excedeu o limite de páginas')
+        return {'models':sorted(model_names(names),key=str.casefold),'note':'Modelos que anunciam generateContent. A listagem não garante saldo ou acesso à geração.'}
+
     def candidates(self,p,role,cycle):
         if p!='ollama': return [self.models[p]] if self.available(p) else []
         pool=self.local_models
