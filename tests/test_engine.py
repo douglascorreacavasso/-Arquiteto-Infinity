@@ -338,4 +338,80 @@ class Test(unittest.TestCase):
         self.assertEqual(len(rows),3)
         self.assertEqual({x['status'] for x in rows},{'Respondido'})
         self.assertEqual({x['model'] for x in rows},{'fixture'})
+    def test_user_feedback_reopens_project_without_editing_goal(self):
+        p=self.make(target=1); q=self.make(target=1)
+        self.e.start(p); self.wait_worker(p)
+        self.assertTrue(self.e.final_report(p)['final'])
+        msg=self.e.send_feedback(p,'Corrigir a interface específica',0)
+        self.assertEqual(msg['target'],2)
+        self.assertEqual(self.e.detail(p)['project']['goal'],'Investigar arquitetura')
+        self.assertFalse(self.e.final_report(p)['final'])
+        self.assertEqual(self.e.detail(q)['feedback'],[])
+        self.e.start(p); self.wait_worker(p)
+        self.assertIn('Corrigir a interface específica',self.fake.prompts[3][1])
+        self.assertTrue(self.e.final_report(p)['final'])
+        self.assertEqual(self.e.detail(p)['feedback'][0]['included'],1)
+    def test_feedback_arriving_during_cycle_is_used_on_next_attempt(self):
+        p=self.make(target=1)
+        original=self.fake.call; sent=[]
+        def call(provider,system,prompt):
+            if not sent:
+                sent.append(self.e.send_feedback(p,'Nova orientação durante execução'))
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(self.e.detail(p)['project']['target'],2)
+        self.assertEqual(self.e.detail(p)['feedback'][0]['included'],0)
+        self.assertNotIn('Nova orientação durante execução',self.fake.prompts[1][1])
+        self.assertTrue(self.e.cycle(p))
+        self.assertIn('Nova orientação durante execução',self.fake.prompts[3][1])
+    def test_feedback_until_review_extends_only_to_cap(self):
+        p=self.make(target=1)
+        msg=self.e.send_feedback(p,'Revisar até atender',2,until_review=True)
+        self.assertEqual(msg['max_cycle'],3)
+        self.e.start(p); self.wait_worker(p)
+        report=self.e.final_report(p)
+        self.assertEqual(report['done'],3)
+        self.assertEqual(report['pending_feedback'],1)
+        self.assertFalse(report['final'])
+    def test_feedback_review_resolution_and_user_report(self):
+        p=self.make(target=1)
+        msg=self.e.send_feedback(p,'Verifique critérios',5,until_review=True)
+        original=self.fake.call
+        def call(provider,system,prompt):
+            out=original(provider,system,prompt)
+            if 'Responda somente JSON' in system:
+                verdict=json.loads(out); verdict.update(user_report='Resposta ao usuário',resolved_feedback=[msg['id'],9999])
+                return json.dumps(verdict)
+            return out
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        report=self.e.final_report(p)
+        self.assertTrue(report['final'])
+        self.assertEqual(report['target'],1)
+        self.assertEqual(report['user_report'],'Resposta ao usuário')
+        self.assertEqual(self.e.detail(p)['feedback'][0]['resolved_cycle'],1)
+    def test_image_feedback_preserves_attachment_and_blocks_without_vision(self):
+        import base64
+        p=self.make(target=1); q=self.make()
+        png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII='
+        msg=self.e.send_feedback(p,'Analise a captura',image={'name':'tela.png','mime':'image/png','data':png})
+        mime,raw=self.e.feedback_image(p,msg['id'])
+        self.assertEqual(mime,'image/png'); self.assertEqual(raw,base64.b64decode(png))
+        with self.assertRaises(ValueError): self.e.feedback_image(q,msg['id'])
+        self.assertFalse(self.e.cycle(p)); self.assertEqual(self.e.detail(p)['project']['done'],0)
+        with self.assertRaises(ValueError): self.e.send_feedback(p,'Inválida',image={'name':'x','mime':'image/png','data':'AAAA'})
+        self.fake.profile=lambda model: {'vision':True}
+        seen=[]
+        def image_call(provider,model,system,prompt,images):
+            seen.extend(images); return self.fake.call(provider,system,prompt)
+        self.fake.call_image_model=image_call
+        self.assertTrue(self.e.cycle(p)); self.assertEqual(seen[0]['image_data'],raw)
+        self.assertEqual(self.e.final_report(p)['pending_feedback'],0)
+    def test_agent_preference_does_not_bypass_local_only(self):
+        p=self.make(target=1)
+        self.e.set_agent(p,'Planejador','Planejamento','openai|fixture')
+        self.assertTrue(self.e.cycle(p)); self.assertEqual(self.fake.calls,['ollama']*3)
+        self.assertEqual(self.e.detail(p)['agents'][0]['preferred_model'],'openai|fixture')
+        with self.assertRaises(ValueError): self.e.set_agent(p,'Planejador','Planejamento','invalid')
 if __name__=='__main__': unittest.main()
