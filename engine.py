@@ -122,7 +122,8 @@ class Engine:
             self.active.add(pid); c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,)); self.pool.submit(self._run,pid)
     def pause(self,pid):
         with self.lock,self.db() as c:
-            c.execute("UPDATE projects SET status='Pausando' WHERE id=? AND status IN ('Na fila','Executando')",(pid,))
+            if pid in self.active:
+                c.execute("UPDATE projects SET status='Pausando' WHERE id=? AND status IN ('Na fila','Executando','Bloqueado')",(pid,))
     def _run(self,pid):
         retries=0
         try:
