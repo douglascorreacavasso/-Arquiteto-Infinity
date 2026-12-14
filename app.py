@@ -46,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=100000: raise ValueError('Tamanho inválido')
             d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
-            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)))}
+            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'))}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
             elif path=='/api/config':
@@ -56,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
                 result={'ok':True}
             elif path=='/api/save-report':
                 pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'; file.write_text(report,encoding='utf-8'); result={'path':str(file)}
+            elif path=='/api/add-agent': result={'role':engine.add_agent(int(d['id']),d['role'],d['instructions'])}
             elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions']); result={'ok':True}
             else: self.send({'error':'Rota inexistente'},status=404); return
             self.send(result)
