@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.5.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.6.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -18,7 +18,7 @@ Três agentes base (planejador, especialista, revisor) e até oito especialistas
 - Execute `python -m unittest discover -s tests -v`.
 
 ## Limitações
-MVP textual; equipes planejadas por IA, imagens, documentos, aprendizagem adaptativa, orçamento avançado, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
+MVP textual com exportação de documento HTML e pacote de evidências; equipes planejadas por IA, imagens, DOCX/PDF nativos, aprendizagem adaptativa, orçamento monetário, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
 
 Dados locais em `%LOCALAPPDATA%/ArquitetoInfinity/`. Não publique banco, logs privados ou chaves.
 
@@ -36,3 +36,6 @@ Configure de 0 a 5 retentativas automáticas por ciclo. A opção é persistente
 
 ## Orçamento e desempenho (v0.5)
 Defina um teto acumulado de chamadas por projeto, incluindo reservas que falharam ou foram interrompidas. Zero mantém o comportamento anterior sem teto local. O sistema verifica e reserva atomicamente antes de cada envio; ao atingir o limite, bloqueia sem contar ciclo incompleto. Pause o projeto para alterar o teto. Ao retomar, a tentativa incompleta recomeça, sem apagar a auditoria. O teto não representa dinheiro, tokens nem cotas do provedor. O painel mostra respostas, falhas, interrupções e latência média por modelo; não representa qualidade de respostas.
+
+## Pacote de entrega (v0.6)
+Após pelo menos um ciclo aceito, use Gerar pacote de entrega na auditoria. O ZIP é gravado em `%LOCALAPPDATA%/ArquitetoInfinity/deliveries/`, com nome único, sem sobrescrever versões anteriores. Contém entrega.html (imprimível), ciclos.jsonl (mensagens dos ciclos aceitos) e manifesto.json (hashes, contagem e meta). Verifica sequência, contador e hash das contribuições antes de publicar. Saídas de IA são escapadas, não executadas. Geração local não consome novas chamadas. Um pacote parcial não representa conclusão do objetivo. Hashes detectam inconsistências, não são assinatura digital. O relatório completo anterior continua incluindo falhas/rejeições.
