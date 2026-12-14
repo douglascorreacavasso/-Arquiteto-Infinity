@@ -297,4 +297,45 @@ class Test(unittest.TestCase):
             self.assertIn('pageToken=next',req.call_args.args[0])
             self.assertEqual(req.call_args.kwargs['headers']['x-goog-api-key'],'fixture-key')
         with self.assertRaises(ValueError): p.discover_remote('invalid','key')
+    def test_local_profiles_and_automatic_assignment(self):
+        from engine import Providers, local_profile
+        p=Providers()
+        p.configure({'local_models':['llama3.1:8b','gemma3:4b','qwen2.5-coder:32b','nomic-embed-text:latest'],'auto_local':True})
+        self.assertNotIn('nomic-embed-text:latest',p.local_models)
+        self.assertEqual(p.candidates('ollama','Planejador',0)[0],'gemma3:4b')
+        self.assertEqual(p.candidates('ollama','Especialista',0)[0],'llama3.1:8b')
+        self.assertEqual(local_profile('gemma3:4b',{'size':3300000000,'details':{'parameter_size':'4.0B','quantization_level':'Q4_K_M'}})['size_gb'],3.3)
+        self.assertTrue(local_profile('qwen2.5vl:7b')['parameters_b']==7)
+        with self.assertRaises(ValueError): p.configure({'models':{'gemini':'Gemini API Key'}})
+    def test_benchmark_and_remote_response_checks(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers(); p.configure({'local_models':['gemma3:4b'],'models':{'openai':'gpt-test'},'keys':{'openai':'fixture'}})
+        with patch('engine.local_json',return_value={'done':True,'response':'azul, verde, vermelho','eval_count':20,'eval_duration':1000000000}) as req:
+            result=p.benchmark_local('gemma3:4b')
+            self.assertEqual(result['tokens_per_second'],20)
+            self.assertTrue(result['ok']); self.assertEqual(req.call_args.args[1]['keep_alive'],0)
+        with patch('engine.request_json',return_value={'output':[{'content':[{'type':'output_text','text':'OK'}]}]}) as req:
+            self.assertTrue(p.test_remote('openai','gpt-test')['ok'])
+            self.assertEqual(req.call_args.args[1]['input'],'Responda apenas OK.')
+            self.assertNotIn('fixture',req.call_args.args[0])
+        with self.assertRaises(ValueError): p.test_remote('gemini','Gemini API Key','fixture')
+    def test_auto_team_preserves_existing_instructions(self):
+        p=self.e.create('Software','Melhorar código',1,team='software')
+        self.e.set_agent(p,'Arquiteto técnico','Minha instrução')
+        result=self.e.auto_team(p)
+        self.assertEqual(result['total'],7)
+        self.assertEqual(self.e.auto_team(p)['added'],[])
+        self.assertEqual(next(a for a in self.e.detail(p)['agents'] if a['role']=='Arquiteto técnico')['instructions'],'Minha instrução')
+    def test_activity_reports_actual_model_and_diagnostic_exclusion(self):
+        p=self.make(target=1)
+        with self.e.diagnostic():
+            with self.assertRaises(ValueError): self.e.start(p)
+            with self.assertRaises(ValueError):
+                with self.e.diagnostic(): pass
+        self.assertTrue(self.e.cycle(p))
+        rows=self.e.detail(p)['agent_activity']
+        self.assertEqual(len(rows),3)
+        self.assertEqual({x['status'] for x in rows},{'Respondido'})
+        self.assertEqual({x['model'] for x in rows},{'fixture'})
 if __name__=='__main__': unittest.main()
