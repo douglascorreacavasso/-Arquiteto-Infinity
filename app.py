@@ -65,6 +65,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
+            elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
