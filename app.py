@@ -46,8 +46,9 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=100000: raise ValueError('Tamanho inválido')
             d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
-            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'))}
+            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0))}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
+            elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
             elif path=='/api/config':
                 with engine.lock:
