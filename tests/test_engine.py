@@ -102,4 +102,60 @@ class Test(unittest.TestCase):
         with self.assertRaises(ValueError): self.e.add_agent(p,'Excesso','Investigue')
         with self.assertRaises(ValueError): self.e.add_agent(9999,'Extra','Investigue')
         with self.assertRaises(ValueError): self.e.create('X','Y',1,False,'invalido')
+    def wait_worker(self,p):
+        for _ in range(300):
+            if p not in self.e.active: return
+            time.sleep(.01)
+        self.fail('Worker não encerrou')
+    def test_corrective_retry_recovers_without_double_count(self):
+        p=self.make(target=1); self.e.set_retries(p,2)
+        original=self.fake.call
+        reviews=[]
+        def call(provider,system,prompt):
+            if 'Responda somente JSON' in system:
+                reviews.append(prompt); self.fake.verdict=len(reviews)>1
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.e.start(p); self.wait_worker(p)
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['done'],1)
+        self.assertEqual(d['counts'],{'Rejeitado':1,'Validado':1})
+        self.assertEqual({a['cycle'] for a in d['attempts']},{1})
+        self.assertIn('Revisão corretiva',self.fake.prompts[3][1])
+        self.assertIn('Trabalho 1',self.fake.prompts[3][1])
+        self.assertNotIn('Memória individual',self.fake.prompts[3][1])
+    def test_retry_ceiling_and_persistence(self):
+        p=self.e.create('X','Y',1,False,'basico',2)
+        self.fake.verdict=False
+        self.e.start(p); self.wait_worker(p)
+        d=self.e.detail(p)
+        self.assertEqual(d['counts'],{'Rejeitado':3})
+        self.assertEqual(d['project']['done'],0)
+        self.assertEqual(d['project']['auto_retries'],2)
+        self.assertEqual(d['project']['status'],'Bloqueado')
+        with self.assertRaises(ValueError): self.e.set_retries(p,6)
+        with self.assertRaises(ValueError): self.e.set_retries(p,True)
+    def test_retry_does_not_repeat_provider_failure(self):
+        p=self.make(target=1); self.e.set_retries(p,5)
+        self.fake.fail={'ollama'}
+        self.e.start(p); self.wait_worker(p)
+        self.assertEqual(self.e.detail(p)['counts'],{'Falhou':1})
+        self.assertEqual(self.e.detail(p)['project']['done'],0)
+    def test_pause_during_rejection_prevents_retry(self):
+        import threading
+        p=self.make(target=1); self.e.set_retries(p,5)
+        entered=threading.Event(); release=threading.Event()
+        original=self.fake.call
+        def call(provider,system,prompt):
+            if 'Responda somente JSON' in system:
+                entered.set(); release.wait(3); self.fake.verdict=False
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.e.start(p)
+        try:
+            self.assertTrue(entered.wait(3)); self.e.pause(p)
+        finally: release.set()
+        self.wait_worker(p)
+        self.assertEqual(self.e.detail(p)['counts'],{'Rejeitado':1})
+        self.assertEqual(self.e.detail(p)['project']['status'],'Pausado')
 if __name__=='__main__': unittest.main()
