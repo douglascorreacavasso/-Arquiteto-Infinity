@@ -435,4 +435,63 @@ class Test(unittest.TestCase):
         with patch('engine.request_json',return_value={'candidates':[{'content':{'parts':[{'text':'Resposta'}]}}]}) as req:
             p.call_image_model('gemini','gemini-test','system','prompt',img)
             self.assertEqual(req.call_args.args[1]['contents'][0]['parts'][1]['inline_data']['data'],'YWJj')
+    def test_multiple_remote_models_and_claude_catalog(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers()
+        p.configure({'remote_models':{'openai':['gpt-a','gpt-b'],'gemini':['gemini-a','gemini-b'],'claude':['claude-a','claude-b']},'keys':{'openai':'fixture','gemini':'fixture','claude':'fixture'}})
+        self.assertEqual(p.candidates('openai','Especialista',1),['gpt-b','gpt-a'])
+        self.assertEqual(p.candidates('claude','Especialista',0),['claude-a','claude-b'])
+        with patch('engine.request_json',side_effect=[{'data':[{'id':'claude-a'}],'has_more':True,'last_id':'claude-a'},{'data':[{'id':'claude-b'}],'has_more':False}]) as req:
+            self.assertEqual(p.discover_remote('claude')['models'],['claude-a','claude-b'])
+            self.assertIn('after_id=claude-a',req.call_args.args[0])
+            self.assertEqual(req.call_args.kwargs['headers']['x-api-key'],'fixture')
+        with patch('engine.request_json',return_value={'content':[{'type':'text','text':'OK'}],'stop_reason':'end_turn'}) as req:
+            self.assertEqual(p.call_model('claude','claude-b','system','prompt'),'OK')
+            self.assertEqual(req.call_args.args[1]['model'],'claude-b')
+            self.assertNotIn('fixture',req.call_args.args[0])
+        with self.assertRaises(ValueError): p.configure({'remote_models':{'claude':['bad model']}})
+    def test_context_rejection_renews_and_retries_same_role(self):
+        p=self.make(target=1); original=self.fake.call; failures=[]
+        def call(provider,system,prompt):
+            if not failures:
+                failures.append(1)
+                raise ProviderError('Contexto excedido','context')
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['done'],1)
+        self.assertEqual(d['call_counts'],{'Falhou':1,'Respondido':3})
+        sessions=[x for x in d['sessions'] if x['role']=='Planejador']
+        self.assertEqual(len(sessions),2)
+        self.assertEqual(sessions[0]['predecessor'],sessions[1]['id'])
+    def test_quota_blocks_other_models_of_same_provider(self):
+        p=self.make(True,target=1); original=self.fake.call
+        self.fake.candidates=lambda provider,role,cycle: ['one','two'] if provider=='openai' else ['fixture']
+        attempted=[]
+        def call_model(provider,model,system,prompt):
+            attempted.append((provider,model))
+            if provider=='openai': raise ProviderError('Cota esgotada','quota',3600)
+            return original(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual([x for x in attempted if x[0]=='openai'],[('openai','one')])
+        self.assertGreater(self.e.provider_status()['openai']['cooldown_seconds'],3500)
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
+    def test_claude_fallback_and_local_privacy(self):
+        self.fake.models=dict(self.fake.models,claude='fixture')
+        p=self.make(True,target=1); self.fake.fail={'openai'}
+        self.assertTrue(self.e.cycle(p))
+        self.assertIn('claude',self.fake.calls)
+        q=self.make(target=1); self.fake.calls.clear()
+        self.assertTrue(self.e.cycle(q))
+        self.assertEqual(self.fake.calls,['ollama']*3)
+    def test_claude_partial_response_is_not_complete(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers()
+        p.configure({'models':{'claude':'claude-test'},'keys':{'claude':'fixture'}})
+        with patch('engine.request_json',return_value={'content':[{'type':'text','text':'partial'}],'stop_reason':'max_tokens'}):
+            with self.assertRaises(ProviderError): p.call_model('claude','claude-test','system','prompt')
 if __name__=='__main__': unittest.main()
