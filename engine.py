@@ -1,4 +1,5 @@
 """Arquiteto Infinity — persistent, evidence-based conversational orchestration."""
+import base64, binascii
 import os, sqlite3, json, time, threading, hashlib, urllib.request, urllib.error, urllib.parse, re, shutil, subprocess
 from pathlib import Path
 from contextlib import contextmanager
@@ -243,6 +244,15 @@ class Engine:
                 FOREIGN KEY(project) REFERENCES projects(id), FOREIGN KEY(attempt) REFERENCES attempts(id))""")
             c.execute("CREATE INDEX IF NOT EXISTS routing_project ON routing_decisions(project,id)")
             c.execute("CREATE INDEX IF NOT EXISTS calls_learning ON provider_calls(project,role,provider,model,id)")
+            c.execute("""CREATE TABLE IF NOT EXISTS user_feedback(
+                id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
+                body TEXT NOT NULL, created REAL NOT NULL, effective_cycle INTEGER NOT NULL,
+                image_name TEXT NOT NULL DEFAULT '', image_mime TEXT NOT NULL DEFAULT '',
+                image_data BLOB, image_sha TEXT NOT NULL DEFAULT '')""")
+            c.execute("CREATE INDEX IF NOT EXISTS feedback_project ON user_feedback(project,id)")
+            c.execute("""CREATE TABLE IF NOT EXISTS attempt_feedback(
+                attempt INTEGER NOT NULL REFERENCES attempts(id), feedback INTEGER NOT NULL REFERENCES user_feedback(id),
+                PRIMARY KEY(attempt,feedback))""")
             c.execute("CREATE INDEX IF NOT EXISTS messages_history ON messages(project,role,id)")
             if 'archive_recall' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN archive_recall INTEGER NOT NULL DEFAULT 0 CHECK(archive_recall IN (0,1))')
@@ -287,11 +297,63 @@ class Engine:
             if not c.execute('UPDATE projects SET repo_url=? WHERE id=?',(url,pid)).rowcount: raise ValueError('Projeto inexistente')
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
+    def send_feedback(self,pid,body,extra_cycles=0,image=None):
+        if not isinstance(body,str) or not body.strip() or len(body)>12000:
+            raise ValueError('Escreva uma orientação de até 12.000 caracteres')
+        if type(extra_cycles) is not int or not 0<=extra_cycles<=1000000:
+            raise ValueError('Quantidade de ciclos adicionais inválida')
+        name=mime=digest=''; raw=None
+        if image is not None:
+            if not isinstance(image,dict): raise ValueError('Imagem inválida')
+            name=image.get('name',''); mime=image.get('mime','')
+            encoded=image.get('data','')
+            if not isinstance(name,str) or not isinstance(encoded,str) or len(encoded)>5600000 or mime not in ('image/png','image/jpeg','image/webp'):
+                raise ValueError('Use PNG, JPEG ou WebP de até 4 MB')
+            try: raw=base64.b64decode(encoded,validate=True)
+            except (ValueError,binascii.Error): raise ValueError('Imagem inválida')
+            valid=(mime=='image/png' and raw.startswith(b'\x89PNG\r\n\x1a\n') or mime=='image/jpeg' and raw.startswith(b'\xff\xd8\xff') or mime=='image/webp' and raw[:4]==b'RIFF' and raw[8:12]==b'WEBP')
+            if not valid or len(raw)>4*1024*1024: raise ValueError('Formato ou tamanho de imagem inválido')
+            name=name.replace('\\','/').split('/')[-1][:160]; digest=hashlib.sha256(raw).hexdigest()
+        with self.lock,self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            running=c.execute("SELECT max(cycle) FROM attempts WHERE project=? AND status='Executando'",(pid,)).fetchone()[0]
+            effective=max(p['done']+1,(running or 0)+1)
+            target=max(p['target']+extra_cycles,effective)
+            if target>1000000: raise ValueError('Meta ultrapassa 1.000.000 de ciclos')
+            fid=c.execute("INSERT INTO user_feedback(project,body,created,effective_cycle,image_name,image_mime,image_data,image_sha) VALUES(?,?,?,?,?,?,?,?)",(pid,body.strip(),time.time(),effective,name,mime,raw,digest)).lastrowid
+            c.execute("UPDATE projects SET target=?,status=CASE WHEN status='Concluído (texto)' THEN 'Pausado' ELSE status END WHERE id=?",(target,pid))
+        return {'id':fid,'effective_cycle':effective,'target':target,'image_stored':raw is not None}
+
+    def feedback_image(self,pid,fid):
+        with self.db() as c:
+            row=c.execute("SELECT image_mime,image_data FROM user_feedback WHERE project=? AND id=?",(pid,fid)).fetchone()
+        if not row or row['image_data'] is None: raise ValueError('Imagem não encontrada')
+        return row['image_mime'],row['image_data']
+
+    def final_report(self,pid):
+        # Separate factual report from raw agent chat. No fabricated completion.
+        with self.db() as c:
+            c.execute('BEGIN')
+            p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            a=c.execute("SELECT id,cycle,reason FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle DESC LIMIT 1",(pid,)).fetchone()
+            contributions=[] if not a else [dict(m) for m in c.execute("SELECT role,content FROM messages WHERE project=? AND attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(pid,a['id']))]
+            pending=c.execute("""SELECT count(*) FROM user_feedback f WHERE f.project=? AND NOT EXISTS(
+                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado')""",(pid,)).fetchone()[0]
+        return {'done':p['done'],'target':p['target'],'status':p['status'],'pending_feedback':pending,
+            'summary':p['summary'],'last_cycle':a['cycle'] if a else None,'review':a['reason'] if a else '',
+            'contributions':contributions,'final':bool(p['done']>=p['target'] and not pending),
+            'note':'Resultado textual revisado, não comprovação de alterações externas ou de resolução de imagens.'}
+
     def detail(self,pid):
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,
+                EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') AS included
+                FROM user_feedback f WHERE f.project=? ORDER BY f.id DESC LIMIT 100""",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
                 sum(status='Interrompido') AS interrupted,
                 avg(CASE WHEN status='Respondido' THEN finished-started END) AS mean_seconds
@@ -562,15 +624,21 @@ class Engine:
         raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado')
     def cycle(self,pid):
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()); n=p['done']+1
             if n>p['target']: return False
             aid=c.execute("INSERT INTO attempts(project,cycle,status,started) VALUES(?,?,'Executando',?)",(pid,n,time.time())).lastrowid
+            feedback=c.execute("SELECT id,body,image_name,image_sha FROM user_feedback WHERE project=? AND effective_cycle<=? ORDER BY id DESC LIMIT 20",(pid,n)).fetchall()
+            c.executemany('INSERT INTO attempt_feedback(attempt,feedback) VALUES(?,?)',[(aid,x['id']) for x in feedback])
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
             previous=c.execute("SELECT id,reason,status,cycle FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
             rejected=[]
             if previous and previous['status']=='Rejeitado' and previous['cycle']==n:
                 rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
         base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
+        if feedback:
+            base+='\nOrientações adicionais do usuário (mais recentes têm prioridade sobre instruções anteriores incompatíveis):\n'+'\n'.join(
+                f"Pedido {x['id']}: {x['body']}"+(f" [Imagem anexada localmente: {x['image_name']}; não foi analisada visualmente. Não invente seu conteúdo.]" if x['image_sha'] else '') for x in reversed(feedback))
         if p.get('repo_url'): base+='\nRepositório de referência informado pelo usuário (não inspecionado automaticamente): '+p['repo_url']
         if rejected:
             base+='\nRevisão corretiva da mesma meta: não repita a proposta rejeitada. Trechos não validados, apenas para diagnóstico:\n'+'\n'.join(x['role']+': '+x['excerpt'] for x in rejected)[:6000]
@@ -608,6 +676,9 @@ class Engine:
             for a in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id',(pid,)):
                 lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'SHA-256 da contribuição: {a["digest"] or "—"}']
                 for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}',m['content']]
+            lines += ['## Orientações adicionais do usuário']
+            for f in c.execute('SELECT id,body,effective_cycle,image_name,image_sha FROM user_feedback WHERE project=? ORDER BY id',(pid,)):
+                lines.append(f"Pedido {f['id']} | a partir do ciclo {f['effective_cycle']} | {f['body']} | imagem {f['image_name']} | SHA-256 {f['image_sha']}")
             lines += [f"Chamadas reservadas: {p['calls_reserved']} / {p['call_limit'] or 'sem teto local'}", 'Reservas incluem falhas e interrupções; não equivalem a tokens ou custo monetário.']
             lines += ['## Auditoria de chamadas (inclui falhas)', 'Sessões locais independentes; não correspondem a chats da interface dos provedores.']
             for call in c.execute('SELECT id,attempt,session,role,provider,status,error FROM provider_calls WHERE project=? ORDER BY id',(pid,)):
