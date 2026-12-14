@@ -74,7 +74,7 @@ class Providers:
         self.models={'openai':os.getenv('INFINITY_GPT_MODEL',''),'gemini':os.getenv('INFINITY_GEMINI_MODEL',''),'ollama':os.getenv('INFINITY_OLLAMA_MODEL','')}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
-        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.benchmarks={}; self.probes={}; self.auto_local=False
+        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
     def discover_local(self,endpoint=None):
         endpoint=local_endpoint(endpoint or self.endpoint)
         found=[]; sources={}; diagnostics=[]
@@ -166,8 +166,8 @@ class Providers:
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'error':''}
         except ProviderError as e: result={'ok':False,'seconds':round(time.monotonic()-t,2),'error':str(e)}
         # A test with an unsaved key is displayed only in the configuration form.
-        if key==self.keys.get(provider) and model==self.models.get(provider):
-            self.probes[provider]=dict(result,model=model)
+        self.probes[provider]=dict(result,model=model)
+        self.probe_identity[provider]=(model,hashlib.sha256(key.encode()).hexdigest())
         return result
     def candidates(self,p,role,cycle):
         if p!='ollama': return [self.models[p]] if self.available(p) else []
@@ -201,7 +201,7 @@ class Providers:
             if models[p] and not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',models[p]): raise ValueError('Identificador de modelo '+p+' inválido: use o nome técnico sem espaços, não o nome da chave')
         pool=[n for n in pool if not self.profile(n,endpoint)['embedding']]
         models['ollama']=pool[0] if pool else ''
-        self.auto_local=bool(data.get('auto_local',self.auto_local)); self.probes={}
+        self.auto_local=bool(data.get('auto_local',self.auto_local))
         self.endpoint=endpoint; self.local_models=pool; self.models=models
         for p in self.keys:
             if data.get('keys',{}).get(p): self.keys[p]=str(data['keys'][p]).strip()
@@ -223,7 +223,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.closed=False; self.cooldowns={}; self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.history_budget=12000; self.session_budget=48000
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT NOT NULL,goal TEXT NOT NULL,target INTEGER NOT NULL,remote INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'Pronto',done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,project INTEGER NOT NULL,cycle INTEGER NOT NULL,status TEXT NOT NULL,started REAL NOT NULL,finished REAL,reason TEXT DEFAULT '',digest TEXT DEFAULT '',FOREIGN KEY(project) REFERENCES projects(id));
@@ -291,7 +291,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
                 sum(status='Interrompido') AS interrupted,
                 avg(CASE WHEN status='Respondido' THEN finished-started END) AS mean_seconds
@@ -329,11 +329,43 @@ class Engine:
         with self.lock,self.db() as c:
             if pid in self.active: raise ValueError('Pause antes de alterar o orçamento')
             if not c.execute('UPDATE projects SET call_limit=? WHERE id=?',(value,pid)).rowcount: raise ValueError('Projeto inexistente')
+    @contextmanager
+    def diagnostic(self):
+        with self.lock:
+            if self.active or self.testing: raise ValueError('Pause os projetos e aguarde outros testes antes de diagnosticar os motores')
+            self.testing=True
+        try: yield
+        finally:
+            with self.lock: self.testing=False
+
+    def auto_team(self,pid):
+        # Native project classifier, no remote calls or overwriting of user instructions.
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de reorganizar a equipe')
+            p=c.execute('SELECT name,goal FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            text=(p['name']+' '+p['goal']).casefold()
+            if any(w in text for w in ('software','código','programa','arquitetura','github','bug','sistema','streaming')):
+                desired={**TEAM_PRESETS['software'],'Analista de requisitos':'Mapeie o objetivo em requisitos, restrições e critérios verificáveis.','Auditor de integração':'Identifique riscos de integração, permissões e evidências ainda ausentes.'}
+            elif any(w in text for w in ('pesquisa','investigação','manuscrito','estudo')):
+                desired={**TEAM_PRESETS['pesquisa'],'Auditor de evidências':'Separe evidências de hipóteses e identifique verificações pendentes.'}
+            elif any(w in text for w in ('imagem','design','arte','música','vídeo')):
+                desired={**TEAM_PRESETS['criativo'],'Revisor de experiência':'Avalie coerência visual, experiência e requisitos.'}
+            else: desired={'Analista de requisitos':'Detalhe requisitos e critérios verificáveis.','Auditor de evidências':'Identifique lacunas e evidências necessárias.'}
+            existing={x[0].casefold() for x in c.execute('SELECT role FROM agents WHERE project=?',(pid,))}
+            added=[]
+            for role,instr in desired.items():
+                if len(existing)>=len(ROLES)+MAX_EXTRA_AGENTS: break
+                if role.casefold() in existing: continue
+                c.execute('INSERT INTO agents VALUES(?,?,?)',(pid,role,instr)); existing.add(role.casefold()); added.append(role)
+            return {'added':added,'total':len(existing)}
+
     def start(self,pid):
         with self.lock,self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p or p['done']>=p['target']: raise ValueError('Projeto inexistente ou meta atingida')
             if pid in self.active: raise ValueError('Projeto já ativo')
+            if self.testing: raise ValueError('Aguarde o diagnóstico dos motores')
             if p['call_limit'] and p['calls_reserved']>=p['call_limit']: raise ValueError('Limite de chamadas atingido; ajuste o orçamento para retomar')
             self.active.add(pid); c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,)); self.pool.submit(self._run,pid)
     def pause(self,pid):
@@ -482,7 +514,10 @@ class Engine:
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
             if hasattr(self.providers,'profile'): result['ollama']['profiles']=[self.providers.profile(n) for n in result['ollama']['models']]
-            for p in ('openai','gemini'): result[p]['probe']=getattr(self.providers,'probes',{}).get(p)
+            for p in ('openai','gemini'):
+                identity=getattr(self.providers,'probe_identity',{}).get(p)
+                current=(self.providers.models[p],hashlib.sha256(getattr(self.providers,'keys',{}).get(p,'').encode()).hexdigest())
+                result[p]['probe']=getattr(self.providers,'probes',{}).get(p) if identity==current else None
             return result
 
     def _answer(self,p,aid,role,context,used=None):
