@@ -242,4 +242,44 @@ class Test(unittest.TestCase):
         self.assertEqual(selected,[('ollama','a')]*3+[('ollama','b'),('ollama','a'),('ollama','a')])
         self.assertEqual(self.e.detail(p)['project']['done'],2)
         self.assertEqual(len(self.e.detail(p)['routing_decisions']),2)
+    def test_history_filters_paginates_and_isolates(self):
+        p=self.make(target=3); q=self.make()
+        self.assertTrue(self.e.cycle(p)); self.assertTrue(self.e.cycle(p)); self.assertTrue(self.e.cycle(q))
+        first=self.e.history(p,limit=2)
+        second=self.e.history(p,before=first['next_before'],limit=2)
+        third=self.e.history(p,before=second['next_before'],limit=2)
+        ids=[m['id'] for page in (first,second,third) for m in page['messages']]
+        self.assertEqual(len(set(ids)),6); self.assertIsNone(third['next_before'])
+        self.assertEqual(len(self.e.history(p,role='Especialista',query='trabalho',status='Validado')['messages']),2)
+        self.assertEqual(len(self.e.history(q)['messages']),3)
+        self.assertEqual(self.e.history(p,query="' OR 1=1 --")['messages'],[])
+        with self.assertRaises(ValueError): self.e.history(p,limit=51)
+        with self.assertRaises(ValueError): self.e.history(99999)
+    def test_archive_recall_only_accepted_archived_same_agent(self):
+        p=self.e.create('X','Investigar arquitetura',4)
+        self.e.set_archive_recall(p,True); self.e.session_budget=1
+        original=self.fake.call
+        def call(provider,system,prompt):
+            out=original(provider,system,prompt)
+            return out+' arquitetura' if 'Execute a análise' in system else out
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p)); self.fake.verdict=False
+        self.assertFalse(self.e.cycle(p)); self.fake.verdict=True
+        self.assertTrue(self.e.cycle(p))
+        with self.e.db() as c:
+            project=dict(c.execute('SELECT * FROM projects WHERE id=?',(p,)).fetchone())
+            sid=c.execute("SELECT id FROM agent_sessions WHERE project=? AND role='Especialista' AND closed IS NULL",(p,)).fetchone()[0]
+        text=self.e._archive_context(project,'Especialista',sid)
+        self.assertIn('Trabalho 1 arquitetura',text)
+        self.assertNotIn('Trabalho 2 arquitetura',text)
+        self.assertIn('Recuperação lexical',self.fake.prompts[7][1])
+        self.e.set_archive_recall(p,False)
+        with self.e.db() as c: project=dict(c.execute('SELECT * FROM projects WHERE id=?',(p,)).fetchone())
+        self.assertEqual(self.e._archive_context(project,'Especialista',sid),'')
+    def test_archive_recall_validation_and_persistence(self):
+        p=self.make(); self.e.set_archive_recall(p,True)
+        with self.assertRaises(ValueError): self.e.set_archive_recall(p,1)
+        other=Engine(self.e.path,self.fake)
+        try: self.assertEqual(other.detail(p)['project']['archive_recall'],1)
+        finally: other.pool.shutdown()
 if __name__=='__main__': unittest.main()
