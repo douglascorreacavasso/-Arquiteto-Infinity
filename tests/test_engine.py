@@ -228,4 +228,18 @@ class Test(unittest.TestCase):
         self.assertEqual(self.e._rank_local_planners(project,row['attempt'],['fast','stable']),['fast','stable'])
         self.assertEqual(self.e.detail(p)['routing_decisions'][0]['policy'],'exploracao')
         with self.assertRaises(ValueError): self.e.set_adaptive_routing(p,1)
+    def test_adaptive_route_is_used_by_cycle_only_for_planner(self):
+        p=self.make(target=3)
+        self.e.set_adaptive_routing(p,True)
+        selected=[]
+        self.fake.candidates=lambda provider,role,cycle: ['a','b'] if provider=='ollama' else ['fixture']
+        def call_model(provider,model,system,prompt):
+            selected.append((provider,model))
+            return self.fake.call(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.assertTrue(self.e.cycle(p))
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(selected,[('ollama','a')]*3+[('ollama','b'),('ollama','a'),('ollama','a')])
+        self.assertEqual(self.e.detail(p)['project']['done'],2)
+        self.assertEqual(len(self.e.detail(p)['routing_decisions']),2)
 if __name__=='__main__': unittest.main()
