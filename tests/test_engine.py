@@ -4,10 +4,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from engine import Engine, ProviderError
 class Fake:
     models={'ollama':'fixture','openai':'fixture','gemini':'fixture'}
-    def __init__(self): self.calls=[]; self.fail=set(); self.verdict=True; self.n=0; self.invalid=False; self.repeat=False
+    def __init__(self): self.calls=[]; self.fail=set(); self.verdict=True; self.n=0; self.invalid=False; self.repeat=False; self.prompts=[]
     def available(self,p): return True
     def call(self,p,system,prompt):
-        self.calls.append(p)
+        self.calls.append(p); self.prompts.append((system,prompt))
         if p in self.fail: raise ProviderError('HTTP 429')
         if 'Responda somente JSON' in system:
             return 'invalid' if self.invalid else json.dumps(dict(accepted=self.verdict,reason='Parecer de teste',next='Próximo',summary='Resumo'))
@@ -40,5 +40,40 @@ class Test(unittest.TestCase):
         other=Engine(self.e.path,self.fake)
         try:
             d=other.detail(p); self.assertEqual(d['project']['done'],1); self.assertEqual(d['project']['status'],'Pausado'); self.assertEqual(d['counts']['Interrompido'],1)
+        finally: other.pool.shutdown()
+    def test_sessions_isolated_and_renewed(self):
+        p=self.make(target=3); q=self.make()
+        self.e.session_budget=1
+        self.assertTrue(self.e.cycle(p)); self.assertTrue(self.e.cycle(p))
+        d=self.e.detail(p); self.assertEqual(len(d['sessions']),6)
+        for role in ('Planejador','Especialista','Revisor'):
+            sessions=[x for x in d['sessions'] if x['role']==role]
+            self.assertEqual(sessions[0]['predecessor'],sessions[1]['id'])
+            self.assertIsNone(sessions[0]['closed']); self.assertIsNotNone(sessions[1]['closed'])
+        self.assertEqual(d['call_counts'],{'Respondido':6})
+        self.assertIn('Memória individual',self.fake.prompts[3][1])
+        self.assertTrue(self.e.cycle(q))
+        self.assertNotIn('Memória individual',self.fake.prompts[6][1])
+        self.assertEqual(len(self.e.detail(q)['sessions']),3)
+    def test_provider_cooldown_and_failed_call_audit(self):
+        p=self.make(True); self.fake.fail={'openai'}
+        self.assertTrue(self.e.cycle(p)); self.assertTrue(self.e.cycle(p))
+        self.assertEqual(self.fake.calls.count('openai'),1)
+        self.assertEqual(self.e.detail(p)['call_counts'],{'Falhou':1,'Respondido':6})
+        self.assertGreater(self.e.provider_status()['openai']['cooldown_seconds'],0)
+        self.assertIn('HTTP 429',self.e.export(p))
+    def test_history_excludes_rejected_cycles(self):
+        p=self.make(); self.fake.verdict=False
+        self.assertFalse(self.e.cycle(p))
+        self.fake.verdict=True; self.assertTrue(self.e.cycle(p))
+        self.assertNotIn('Memória individual',self.fake.prompts[3][1])
+    def test_interrupted_call_recovery(self):
+        p=self.make(); self.assertTrue(self.e.cycle(p))
+        with self.e.db() as c:
+            c.execute("UPDATE provider_calls SET status='Executando',finished=NULL WHERE id=(SELECT max(id) FROM provider_calls)")
+        other=Engine(self.e.path,self.fake)
+        try:
+            self.assertEqual(other.detail(p)['call_counts'],{'Interrompido':1,'Respondido':2})
+            self.assertEqual(other.detail(p)['project']['done'],1)
         finally: other.pool.shutdown()
 if __name__=='__main__': unittest.main()
