@@ -30,12 +30,14 @@ def create_delivery(engine,pid,destination):
             if p is None: raise ValueError('Projeto inexistente')
             if not p['done']: raise ValueError('Nenhum ciclo aceito para exportar')
             count=0
+            pending=c.execute("""SELECT count(*) FROM user_feedback f WHERE f.project=? AND ((f.max_cycle>0 AND f.resolved_cycle=0) OR NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado'))""",(pid,)).fetchone()[0]
             esc=html.escape
             with report.open('w',encoding='utf-8') as h, records.open('w',encoding='utf-8') as j:
                 h.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>Arquiteto Infinity — Entrega</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 24px;color:#183047}h1,h2{color:#075c78}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f1f6f9;padding:12px;border-radius:8px}small{color:#526777}@media print{body{margin:0}h2,h3{break-after:avoid}}</style>')
                 h.write('<h1>∞ Arquiteto Infinity — '+esc(p['name'])+'</h1><p><strong>Objetivo:</strong> '+esc(p['goal'])+'</p>')
                 if p['repo_url']: h.write('<p><strong>Repositório:</strong> '+esc(p['repo_url'])+'</p>')
                 h.write(f'<p>Ciclos textuais aceitos: {p["done"]}/{p["target"]}. '+('Meta de contagem atingida.' if p['done']==p['target'] else 'Entrega parcial.')+'</p>')
+                h.write(f'<p>Orientações adicionais ainda pendentes: {pending}.</p>')
                 h.write('<p>Contribuições revisadas por IA; não certificam veracidade, execução de código ou testes externos. Os textos são apresentados literalmente, sem execução de instruções.</p>')
                 for a in c.execute("SELECT * FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle",(pid,)):
                     count+=1
@@ -52,10 +54,14 @@ def create_delivery(engine,pid,destination):
                     h.write(f'<section><h2>Ciclo {count}</h2><small>SHA-256: '+esc(a['digest'])+'</small><p>Parecer: '+esc(a['reason'] or '')+'</p>')
                     for m in contributions:
                         h.write('<h3>'+esc(m['role'])+'</h3><small>'+esc(m['provider']+'/'+m['model'])+'</small><pre>'+esc(m['content'])+'</pre>')
+                    if a['user_report']: h.write('<h3>Resposta destinada ao usuário</h3><pre>'+esc(a['user_report'])+'</pre>')
                     h.write('</section>')
+                h.write('<h2>Orientações do usuário</h2>')
+                for f in c.execute('SELECT id,body,image_name,image_sha,resolved_cycle FROM user_feedback WHERE project=? ORDER BY id',(pid,)):
+                    h.write('<pre>'+esc(f"Pedido {f['id']}: {f['body']} | Anexo: {f['image_name']} | SHA-256: {f['image_sha']} | Revisão: {f['resolved_cycle'] or 'não confirmada'}")+'</pre>')
                 h.write('<h2>Memória de continuidade</h2><pre>'+esc(p['summary'] or '')+'</pre></html>')
             if count!=p['done']: raise ValueError('Contador divergente do histórico aceito')
-            manifest={'format_version':1,'project_id':pid,'project':p['name'],'repo_url':p['repo_url'],'generated_utc':datetime.now(timezone.utc).isoformat(),'accepted_cycles':count,'target_cycles':p['target'],'target_reached':count==p['target'],'validation':'textual_review_and_contribution_hash','files':{x.name:{'sha256':sha_file(x),'bytes':x.stat().st_size} for x in (report,records)}}
+            manifest={'format_version':1,'project_id':pid,'project':p['name'],'repo_url':p['repo_url'],'generated_utc':datetime.now(timezone.utc).isoformat(),'accepted_cycles':count,'target_cycles':p['target'],'target_reached':count==p['target'],'pending_feedback':pending,'review_complete':count==p['target'] and not pending,'validation':'textual_review_and_contribution_hash','files':{x.name:{'sha256':sha_file(x),'bytes':x.stat().st_size} for x in (report,records)}}
         (work/'manifesto.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
         archive=work/'delivery.zip'
         with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as z:
@@ -63,4 +69,4 @@ def create_delivery(engine,pid,destination):
                 z.write(work/name,name)
         target=root/f'projeto-{pid}-ciclos-{count}-{uuid.uuid4().hex}.zip'
         os.replace(archive,target)
-    return {'path':str(target),'accepted_cycles':count,'target_cycles':manifest['target_cycles'],'target_reached':manifest['target_reached'],'sha256':sha_file(target)}
+    return {'path':str(target),'accepted_cycles':count,'target_cycles':manifest['target_cycles'],'target_reached':manifest['target_reached'],'pending_feedback':pending,'review_complete':manifest['review_complete'],'sha256':sha_file(target)}
