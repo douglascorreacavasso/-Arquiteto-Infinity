@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 0.5.0 — Orçamento persistente e telemetria
+- Teto acumulado de chamadas por projeto; zero desativa o teto. Reserva transacional e contador mantido por trigger SQLite.
+- Bloqueio antes de novos envios ao atingir o teto, incluindo fallback, falhas e interrupções. Ciclo incompleto não conta.
+- Métricas de reservas, respostas, falhas, interrupções e latência média por provedor/modelo.
+- Interface para configurar orçamento e painel de desempenho. Quatro testes adicionais (22 casos previstos).
+- Não estima custo monetário, tokens ou qualidade; ainda não altera automaticamente o roteamento com aprendizado de máquina.
+
 ## 0.4.0 — Retroalimentação corretiva
 - Retentativas automáticas opcionais (0–5 por ciclo e execução), com configuração persistente e migração aditiva.
 - Diagnóstico de rejeições com parecer e trechos anteriores, sem contaminar memória aprovada.
