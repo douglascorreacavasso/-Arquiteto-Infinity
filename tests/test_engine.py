@@ -282,4 +282,19 @@ class Test(unittest.TestCase):
         other=Engine(self.e.path,self.fake)
         try: self.assertEqual(other.detail(p)['project']['archive_recall'],1)
         finally: other.pool.shutdown()
+    def test_remote_catalogs_use_headers_and_filter(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers()
+        with patch('engine.request_json',return_value={'data':[{'id':'gpt-6.2-sol'},{'id':'text-embedding-test'}]}) as req:
+            self.assertEqual(p.discover_remote('openai','fixture-key')['models'],['gpt-6.2-sol'])
+            self.assertEqual(req.call_args.kwargs['headers']['Authorization'],'Bearer fixture-key')
+            self.assertNotIn('fixture-key',req.call_args.args[0])
+        pages=[{'models':[{'name':'models/gemini-test','supportedGenerationMethods':['generateContent']},{'name':'models/embedding','supportedGenerationMethods':['embedContent']}],'nextPageToken':'next'},{'models':[{'name':'models/gemini-other','supportedGenerationMethods':['generateContent']}]}]
+        with patch('engine.request_json',side_effect=pages) as req:
+            self.assertEqual(p.discover_remote('gemini','fixture-key')['models'],['gemini-other','gemini-test'])
+            self.assertEqual(req.call_count,2)
+            self.assertIn('pageToken=next',req.call_args.args[0])
+            self.assertEqual(req.call_args.kwargs['headers']['x-goog-api-key'],'fixture-key')
+        with self.assertRaises(ValueError): p.discover_remote('invalid','key')
 if __name__=='__main__': unittest.main()
