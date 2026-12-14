@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## Distribuição Windows — v0.6.0
+- Instalador Inno Setup com identidade fixa, interface em português, atalhos, desinstalador, proteção contra atualização com aplicativo aberto e WebView2 sob demanda.
+- Build Windows x64 via PyInstaller; fluxo automatizado publica somente após testes de núcleo, instalação, autoteste do EXE, reinstalação com preservação dos dados e desinstalação.
+- Um único EXE público na raiz, substituído por builds validados. Sem assinatura Authenticode própria; dependência WebView2 obtida da Microsoft e verificada.
+
 ## 0.6.0 — Entregas locais verificáveis
 - Exportação ZIP de documento HTML imprimível, evidências JSONL e manifesto SHA-256 dos arquivos.
 - Snapshot consistente, conferência da sequência, contador e hash das contribuições aceitas; não exporta ciclos rejeitados como resultados.
