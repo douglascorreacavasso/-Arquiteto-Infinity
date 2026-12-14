@@ -2,8 +2,10 @@
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
-## Instalação
-Instale Python 3.11+ e Microsoft Edge WebView2 Runtime. Se desejar Ollama, inicie o serviço local na porta 11434 e baixe um modelo. Execute `INSTALAR_WINDOWS.bat` e, nas próximas sessões, `ABRIR_WINDOWS.bat`. Para gerar a distribuição, execute `GERAR_EXE_WINDOWS.bat` (pasta inteira dist/ArquitetoInfinity; não é instalador MSI assinado).
+## Instalação Windows
+O instalador oficial é `ArquitetoInfinity-Setup.exe` na raiz do repositório, publicado pelo workflow Windows somente após compilação e testes. Quando disponível, baixe e execute: assistente em português, instalação por usuário, menu Iniciar, atalho opcional na área de trabalho e desinstalação pelo Windows. Não exige Python instalado. Se WebView2 não estiver presente, o instalador usa o bootstrapper Microsoft (internet necessária). Ollama permanece separado e opcional.
+
+Atualização: feche o aplicativo, baixe novamente o mesmo EXE e execute. O identificador fixo de instalação reutiliza a pasta anterior, atualiza os binários e preserva `%LOCALAPPDATA%/ArquitetoInfinity/`. Faça backup dos dados antes de atualizar. O instalador não migra automaticamente instalações manuais antigas feitas por BAT, mas usa o mesmo diretório de dados. Não é assinado digitalmente; confira a origem e o SHA-256 antes de instalar. Windows 10/11 x64. Os BAT são ferramentas de desenvolvimento, não o fluxo recomendado para usuários.
 
 Configure os modelos e chaves na interface ou pelas variáveis OPENAI_API_KEY, GEMINI_API_KEY, INFINITY_GPT_MODEL, INFINITY_GEMINI_MODEL, INFINITY_OLLAMA_MODEL. Não publique credenciais. Autorize acesso remoto por projeto apenas quando desejar transmitir dados aos provedores. Comece com um ciclo.
 
@@ -23,8 +25,8 @@ MVP textual com exportação de documento HTML e pacote de evidências; equipes 
 Dados locais em `%LOCALAPPDATA%/ArquitetoInfinity/`. Não publique banco, logs privados ou chaves.
 
 ## Primeiro teste no Windows (v0.3)
-1. Baixe o ZIP da branch main e extraia em uma pasta nova. Se já possui dados, faça backup da pasta local antes de atualizar.
-2. Execute INSTALAR_WINDOWS.bat; é necessária instalação de Python e WebView2. Inicie Ollama separadamente e selecione um modelo instalado em Motores de IA.
+1. Baixe o instalador EXE publicado na raiz. Se já possui dados, faça backup da pasta local antes de atualizar.
+2. Execute o instalador e abra Arquiteto Infinity pelo menu Iniciar. Inicie Ollama separadamente e selecione um modelo instalado em Motores de IA.
 3. Crie um projeto com meta 1 e equipe básica, sem autorização remota. Confirme três respostas e um ciclo aceito se o revisor aprovar.
 4. Crie outro projeto de software com equipe automática ou manual. Confira os cinco agentes; adicione um especialista pelo botão + Especialista antes de iniciar.
 5. Confira as mensagens, auditoria, sessões e exportação Markdown. Feche e reabra para confirmar persistência. Só depois configure GPT/Gemini e autorize o envio remoto por projeto.
