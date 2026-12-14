@@ -18,6 +18,15 @@ try:
         fcntl.flock(lockfile.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
 except OSError:
     print('Arquiteto Infinity já está aberto. Feche a instância anterior.'); sys.exit(1)
+# Keep the installer from replacing files while the program is open.
+if os.name=='nt':
+    import ctypes
+    _kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    _kernel.CreateMutexW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_wchar_p]
+    _kernel.CreateMutexW.restype=ctypes.c_void_p
+    _app_mutex=_kernel.CreateMutexW(None,False,r'Local\ArquitetoInfinity.App')
+    if not _app_mutex: raise OSError('Falha ao registrar instância Windows')
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('DouglasCavasso.ArquitetoInfinity')
 engine=Engine(DATA/'infinity.sqlite3'); token=secrets.token_urlsafe(32)
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -70,11 +79,23 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler); threading.Thread(target=server.serve_forever,daemon=True).start(); url=f'http://127.0.0.1:{server.server_port}/#'+token
     try:
-        if '--browser' in sys.argv:
+        if '--self-test' in sys.argv:
+            import urllib.request
+            import webview
+            from webview.platforms import edgechromium
+            base_url=url.split('#',1)[0]
+            for path in ('','style.css','app.js'):
+                with urllib.request.urlopen(base_url+path,timeout=10) as response:
+                    if not response.read(): raise RuntimeError('Recurso de interface vazio')
+            req=urllib.request.Request(base_url+'api/projects',headers={'X-Infinity-Token':token})
+            with urllib.request.urlopen(req,timeout=10) as response:
+                if not isinstance(json.load(response),list): raise RuntimeError('API local inválida')
+            (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True}),encoding='utf-8')
+        elif '--browser' in sys.argv:
             webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
         else:
             import webview
-            webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650)); webview.start()
+            webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650)); webview.start(gui='edgechromium' if os.name=='nt' else None)
     except KeyboardInterrupt: pass
     finally: engine.closed=True; server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
 if __name__=='__main__': main()
