@@ -1,0 +1,74 @@
+import os, sys, threading, json, secrets, webbrowser
+from pathlib import Path
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlsplit, parse_qs
+from engine import Engine, ProviderError
+BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
+DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
+# Prevent simultaneous processes from recovering or writing the same database.
+lockfile=open(DATA/'instance.lock','a+b')
+lockfile.seek(0); lockfile.write(b'0'); lockfile.flush(); lockfile.seek(0)
+try:
+    if os.name=='nt':
+        import msvcrt
+        msvcrt.locking(lockfile.fileno(),msvcrt.LK_NBLCK,1)
+    else:
+        import fcntl
+        fcntl.flock(lockfile.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+except OSError:
+    print('Arquiteto Infinity já está aberto. Feche a instância anterior.'); sys.exit(1)
+engine=Engine(DATA/'infinity.sqlite3'); token=secrets.token_urlsafe(32)
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def send(self,data,typ='application/json; charset=utf-8',status=200,extra=None):
+        if not isinstance(data,bytes): data=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+        for k,v in (extra or {}).items(): self.send_header(k,v)
+        self.end_headers(); self.wfile.write(data)
+    def authorized(self): return self.headers.get('X-Infinity-Token')==token
+    def do_GET(self):
+        path=urlsplit(self.path).path; q=parse_qs(urlsplit(self.path).query)
+        if path in ('/','/style.css','/app.js'):
+            f={'/':'index.html','/style.css':'style.css','/app.js':'app.js'}[path]; self.send((BASE/'ui'/f).read_bytes(),{'/':'text/html; charset=utf-8','/style.css':'text/css','/app.js':'application/javascript'}[path]); return
+        if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
+        try:
+            if path=='/api/projects': result=engine.projects()
+            elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
+            elif path=='/api/providers': result={p:{'model':m,'configured':engine.providers.available(p)} for p,m in engine.providers.models.items()}
+            elif path=='/api/ollama': result=engine.providers.list_local()
+            elif path=='/api/export': self.send(engine.export(int(q['id'][0])).encode(),'text/markdown; charset=utf-8',extra={'Content-Disposition':'attachment; filename="relatorio.md"'}); return
+            else: self.send({'error':'Rota inexistente'},status=404); return
+            self.send(result)
+        except (ValueError,KeyError,ProviderError) as e: self.send({'error':str(e)},status=400)
+    def do_POST(self):
+        if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=100000: raise ValueError('Tamanho inválido')
+            d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
+            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)))}
+            elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
+            elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
+            elif path=='/api/config':
+                with engine.lock:
+                    if engine.active: raise ValueError('Pause todos os projetos antes de alterar motores')
+                    engine.providers.configure(d)
+                result={'ok':True}
+            elif path=='/api/save-report':
+                pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'; file.write_text(report,encoding='utf-8'); result={'path':str(file)}
+            elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions']); result={'ok':True}
+            else: self.send({'error':'Rota inexistente'},status=404); return
+            self.send(result)
+        except (ValueError,KeyError,TypeError,ProviderError) as e: self.send({'error':str(e)},status=400)
+
+def main():
+    server=ThreadingHTTPServer(('127.0.0.1',0),Handler); threading.Thread(target=server.serve_forever,daemon=True).start(); url=f'http://127.0.0.1:{server.server_port}/#'+token
+    try:
+        if '--browser' in sys.argv:
+            webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
+        else:
+            import webview
+            webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650)); webview.start()
+    except KeyboardInterrupt: pass
+    finally: engine.closed=True; server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
+if __name__=='__main__': main()
