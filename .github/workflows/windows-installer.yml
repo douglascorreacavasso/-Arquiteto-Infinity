@@ -1,0 +1,67 @@
+name: Instalador Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'ui/**'
+      - 'packaging/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'VERSION'
+      - '.github/workflows/windows-installer.yml'
+permissions:
+  contents: write
+concurrency:
+  group: windows-installer-main
+  cancel-in-progress: true
+jobs:
+  build-test-publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Testes de regressão
+        run: python -m unittest discover -s tests -v
+      - name: Preparar Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar Inno Setup' } }
+      - name: Compilar EXE de instalação
+        shell: pwsh
+        run: ./packaging/build.ps1
+      - name: Validar instalação e atualização
+        shell: pwsh
+        run: ./packaging/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArquitetoInfinity-Setup
+          path: build/installer/ArquitetoInfinity-Setup.exe
+          if-no-files-found: error
+      - name: Publicar instalador único na raiz
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao verificar branch' }
+          if ((git rev-parse origin/main).Trim() -ne $env:GITHUB_SHA) { throw 'Código alterado durante o build; execute o workflow no commit atual' }
+          Copy-Item build/installer/ArquitetoInfinity-Setup.exe ArquitetoInfinity-Setup.exe -Force
+          $hash = (Get-FileHash ArquitetoInfinity-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $version = (Get-Content VERSION -Raw).Trim()
+          Set-Content docs/instalador-sha256.txt "$hash  ArquitetoInfinity-Setup.exe`nVersão: $version`nFonte: $env:GITHUB_SHA" -Encoding utf8
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f ArquitetoInfinity-Setup.exe docs/instalador-sha256.txt
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          git commit -m "Publica instalador Windows validado $version"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha no commit do instalador' }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw 'Falha na publicação do instalador' }
