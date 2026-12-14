@@ -62,6 +62,8 @@ class Engine:
             CREATE INDEX IF NOT EXISTS calls_project ON provider_calls(project,id);
             CREATE INDEX IF NOT EXISTS msg_project ON messages(project,id); CREATE INDEX IF NOT EXISTS att_project ON attempts(project,id);
             CREATE UNIQUE INDEX IF NOT EXISTS verified_once ON attempts(project,cycle) WHERE status='Validado';''')
+            if 'auto_retries' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN auto_retries INTEGER NOT NULL DEFAULT 0 CHECK(auto_retries BETWEEN 0 AND 5)')
             c.execute("UPDATE provider_calls SET status='Interrompido',finished=?,error='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),))
             c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando')")
     @contextmanager
@@ -70,14 +72,15 @@ class Engine:
         try:
             with c: yield c
         finally: c.close()
-    def create(self,name,goal,target,remote=False,team='basico'):
+    def create(self,name,goal,target,remote=False,team='basico',auto_retries=0):
+        self._validate_retries(auto_retries)
         if not name.strip() or not goal.strip() or len(name)>120 or len(goal)>30000 or not 1<=target<=1000000: raise ValueError('Nome, objetivo ou meta inválidos (1 a 1.000.000).')
         if team=='auto':
             text=(name+' '+goal).casefold()
             team=next((key for key,words in [('software',('software','código','programa','arquitetura','github','bug','sistema')),('pesquisa',('pesquisa','investigação','manuscrito','estudo')),('criativo',('imagem','design','arte','música','vídeo'))] if any(word in text for word in words)),'basico')
         if team not in TEAM_PRESETS: raise ValueError('Perfil de equipe inválido')
         with self.db() as c:
-            pid=c.execute('INSERT INTO projects(name,goal,target,remote,created) VALUES(?,?,?,?,?)',(name,goal,target,int(remote),time.time())).lastrowid
+            pid=c.execute('INSERT INTO projects(name,goal,target,remote,created,auto_retries) VALUES(?,?,?,?,?,?)',(name,goal,target,int(remote),time.time(),auto_retries)).lastrowid
             c.executemany('INSERT INTO agents VALUES(?,?,?)',[(pid,r,s) for r,s in {**ROLES,**TEAM_PRESETS[team]}.items()]); return pid
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
@@ -103,6 +106,14 @@ class Engine:
             if any(x[0].casefold()==role.casefold() for x in c.execute('SELECT role FROM agents WHERE project=?',(pid,))): raise ValueError('Nome de agente já utilizado')
             c.execute('INSERT INTO agents VALUES(?,?,?)',(pid,role,instructions))
         return role
+    @staticmethod
+    def _validate_retries(value):
+        if type(value) is not int or not 0<=value<=5: raise ValueError('Retentativas automáticas: escolha de 0 a 5')
+    def set_retries(self,pid,value):
+        self._validate_retries(value)
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de alterar a retroalimentação')
+            if not c.execute('UPDATE projects SET auto_retries=? WHERE id=?',(value,pid)).rowcount: raise ValueError('Projeto inexistente')
     def start(self,pid):
         with self.lock,self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
@@ -113,14 +124,27 @@ class Engine:
         with self.lock,self.db() as c:
             c.execute("UPDATE projects SET status='Pausando' WHERE id=? AND status IN ('Na fila','Executando')",(pid,))
     def _run(self,pid):
+        retries=0
         try:
             while not self.closed:
-                with self.db() as c:
+                with self.lock,self.db() as c:
                     p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone())
                     if p['status']=='Pausando' or p['done']>=p['target']: break
                     c.execute("UPDATE projects SET status='Executando' WHERE id=?",(pid,))
-                if not self.cycle(pid): break
-            with self.db() as c: c.execute("UPDATE projects SET status=CASE WHEN done>=target THEN 'Concluído (texto)' WHEN status='Bloqueado' THEN status ELSE 'Pausado' END WHERE id=?",(pid,))
+                if self.cycle(pid):
+                    retries=0
+                    continue
+                with self.lock,self.db() as c:
+                    current=c.execute('SELECT status FROM projects WHERE id=?',(pid,)).fetchone()[0]
+                    last=c.execute('SELECT status FROM attempts WHERE project=? ORDER BY id DESC LIMIT 1',(pid,)).fetchone()
+                    if self.closed or current=='Pausando' or not last or last[0]!='Rejeitado' or retries>=p['auto_retries']: break
+                    retries+=1
+                    c.execute("UPDATE projects SET status='Executando' WHERE id=?",(pid,))
+            with self.lock,self.db() as c: c.execute("UPDATE projects SET status=CASE WHEN done>=target THEN 'Concluído (texto)' WHEN status='Bloqueado' THEN status ELSE 'Pausado' END WHERE id=?",(pid,))
+        except Exception:
+            with self.lock,self.db() as c:
+                c.execute("UPDATE attempts SET status='Falhou',finished=?,reason='Falha interna no orquestrador' WHERE project=? AND status='Executando'",(time.time(),pid))
+                c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
         finally:
             with self.lock: self.active.discard(pid)
     def _session_context(self,p,role):
@@ -192,8 +216,13 @@ class Engine:
             if n>p['target']: return False
             aid=c.execute("INSERT INTO attempts(project,cycle,status,started) VALUES(?,?,'Executando',?)",(pid,n,time.time())).lastrowid
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
-            previous=c.execute("SELECT reason FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
-        base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous[0] if previous else "nenhuma"}'
+            previous=c.execute("SELECT id,reason,status,cycle FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
+            rejected=[]
+            if previous and previous['status']=='Rejeitado' and previous['cycle']==n:
+                rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
+        base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
+        if rejected:
+            base+='\nRevisão corretiva da mesma meta: não repita a proposta rejeitada. Trechos não validados, apenas para diagnóstico:\n'+'\n'.join(x['role']+': '+x['excerpt'] for x in rejected)[:6000]
         try:
             plan,_=self._answer(p,aid,'Planejador',base)
             work,provider=self._answer(p,aid,'Especialista',base+'\nPlano:\n'+plan)
@@ -212,12 +241,12 @@ class Engine:
                 reason='Contribuição idêntica a anterior' if duplicate else verdict['reason']
                 c.execute('UPDATE attempts SET status=?,finished=?,reason=?,digest=? WHERE id=?',('Validado' if ok else 'Rejeitado',time.time(),reason,digest,aid))
                 if ok: c.execute('UPDATE projects SET done=done+1,summary=? WHERE id=?',((verdict['summary']+'\nPróximo foco: '+verdict['next'])[:10000],pid))
-                else: c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
+                else: c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' THEN status ELSE 'Bloqueado' END WHERE id=?",(pid,))
             return ok
         except Exception as e:
             reason=str(e) if isinstance(e,ProviderError) else 'Resposta de revisão inválida ou erro interno: '+type(e).__name__
             with self.db() as c:
-                c.execute("UPDATE attempts SET status='Falhou',finished=?,reason=? WHERE id=?",(time.time(),reason,aid)); c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
+                c.execute("UPDATE attempts SET status='Falhou',finished=?,reason=? WHERE id=?",(time.time(),reason,aid)); c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' THEN status ELSE 'Bloqueado' END WHERE id=?",(pid,))
             return False
     def export(self,pid):
         with self.db() as c:
