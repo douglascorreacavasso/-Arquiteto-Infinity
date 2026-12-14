@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 0.3.0 — Equipes configuráveis
+- Perfis básico, software, pesquisa, criação e seleção automática por palavras-chave.
+- Até oito especialistas adicionais por projeto; edição individual e execução sequencial antes do revisor.
+- Revisão e hash incluem contribuições de toda a equipe; nenhum ciclo aceito se uma chamada obrigatória falhar.
+- Três novos testes (14 casos no total). Equipes e sessões isoladas por projeto.
+- Roteamento por papéis base mantido, sem mudanças destrutivas no banco.
+- Guia de primeiro teste Windows. Não inclui executável compilado nem testes reais de modelos.
+
 ## 0.2.0 — Continuidade individual e resiliência
 - Sessões locais persistentes por projeto/agente com predecessor e renovação heurística.
 - Histórico recente de ciclos aceitos, memória coletiva e trecho de continuidade.
