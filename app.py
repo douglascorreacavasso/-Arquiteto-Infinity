@@ -64,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0),d.get('call_limit',0),d.get('repo_url',''))}
             elif path=='/api/repo': engine.set_repo(int(d['id']),d.get('url','')); result={'ok':True}
             elif path=='/api/help-link':
-                links={'openai':'https://platform.openai.com/api-keys','openai-models':'https://platform.openai.com/docs/models','gemini':'https://aistudio.google.com/apikey','gemini-models':'https://ai.google.dev/gemini-api/docs/models','github':'https://github.com/settings/personal-access-tokens/new','ollama':'https://ollama.com/download'}
+                links={'openai':'https://platform.openai.com/api-keys','openai-models':'https://platform.openai.com/docs/models','gemini':'https://aistudio.google.com/apikey','gemini-models':'https://ai.google.dev/gemini-api/docs/models','claude':'https://platform.claude.com/settings/keys','claude-models':'https://platform.claude.com/docs/en/about-claude/models/overview','github':'https://github.com/settings/personal-access-tokens/new','ollama':'https://ollama.com/download'}
                 url=links.get(d.get('kind'))
                 if d.get('kind')=='project-repo': url=github_repo(engine.detail(int(d['id']))['project']['repo_url'])
                 if not url: raise ValueError('Link não disponível')
