@@ -198,4 +198,34 @@ class Test(unittest.TestCase):
             with self.assertRaises(ValueError): self.e.set_call_limit(p,bad)
         with self.assertRaises(ValueError): self.e.set_call_limit(99999,3)
         with self.assertRaises(ValueError): self.e.create('X','Y',1,call_limit=-1)
+    def test_adaptive_planner_calibration_and_isolation(self):
+        p=self.make(target=10); q=self.make()
+        self.e.set_adaptive_routing(p,True)
+        self.assertTrue(self.e.cycle(p))
+        with self.e.db() as c:
+            project=dict(c.execute('SELECT * FROM projects WHERE id=?',(p,)).fetchone())
+            aid=c.execute('SELECT id FROM attempts WHERE project=?',(p,)).fetchone()[0]
+        self.assertEqual(self.e._rank_local_planners(project,aid,['fixture','new']),['new','fixture'])
+        d=self.e.detail(p)
+        self.assertEqual(d['routing_decisions'][0]['policy'],'calibracao')
+        self.assertEqual(self.e.detail(q)['routing_decisions'],[])
+        self.assertEqual(self.e.detail(q)['project']['adaptive_routing'],0)
+        self.e.set_adaptive_routing(p,False)
+        with self.e.db() as c: project=dict(c.execute('SELECT * FROM projects WHERE id=?',(p,)).fetchone())
+        self.assertEqual(self.e._rank_local_planners(project,aid,['fixture','new']),['fixture','new'])
+    def test_adaptive_planner_prefers_reliable_model(self):
+        p=self.make(target=10); self.e.set_adaptive_routing(p,True)
+        self.assertTrue(self.e.cycle(p))
+        with self.e.db() as c:
+            row=c.execute("SELECT * FROM provider_calls WHERE project=? AND role='Planejador'",(p,)).fetchone()
+            for model,status,seconds in [('fast','Falhou',1)]*3+[('stable','Respondido',8)]*3:
+                c.execute("""INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,finished,prompt,system)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(p,row['attempt'],row['session'],'Planejador','ollama',model,status,100,100+seconds,'test','test'))
+            project=dict(c.execute('SELECT * FROM projects WHERE id=?',(p,)).fetchone())
+        self.assertEqual(self.e._rank_local_planners(project,row['attempt'],['fast','stable']),['stable','fast'])
+        self.assertEqual(self.e.detail(p)['routing_decisions'][0]['policy'],'adaptativo')
+        project['done']=4
+        self.assertEqual(self.e._rank_local_planners(project,row['attempt'],['fast','stable']),['fast','stable'])
+        self.assertEqual(self.e.detail(p)['routing_decisions'][0]['policy'],'exploracao')
+        with self.assertRaises(ValueError): self.e.set_adaptive_routing(p,1)
 if __name__=='__main__': unittest.main()
