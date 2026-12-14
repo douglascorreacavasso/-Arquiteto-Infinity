@@ -1,0 +1,14 @@
+14/12/2026 — MVP v0.1.0, testes locais do pacote original.
+test_duplicate_not_counted ... ok
+test_invalid_not_counted ... ok
+test_local_only_and_persistence ... ok
+test_recovery ... ok
+test_rejected_not_counted ... ok
+test_remote_fallback ... ok
+test_worker_finishes ... ok
+
+Ran 7 tests — OK (nova execução local: 0.764s).
+node --check ui/app.js — OK no pacote local.
+Teste anterior: HTTP local, autenticação, criação, exportação e bloqueio sem motor configurado.
+Teste visual Chromium: bloqueado pelo ambiente (ERR_BLOCKED_BY_ADMINISTRATOR). Sem captura real de interface validada.
+Provedores simulados: não certifica APIs reais, desempenho de produção, compilação Windows ou execução de um milhão de ciclos.
