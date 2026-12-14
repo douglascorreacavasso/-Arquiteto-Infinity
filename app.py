@@ -43,6 +43,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
         try:
             if path=='/api/projects': result=engine.projects()
+            elif path=='/api/final-report': result=engine.final_report(int(q['id'][0]))
+            elif path=='/api/feedback-image':
+                mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
@@ -55,7 +58,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=100000: raise ValueError('Tamanho inválido')
+            route=urlsplit(self.path).path
+            if not 0<size<=(6000000 if route=='/api/feedback' else 100000): raise ValueError('Tamanho inválido')
             d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
             if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0),d.get('call_limit',0),d.get('repo_url',''))}
             elif path=='/api/repo': engine.set_repo(int(d['id']),d.get('url','')); result={'ok':True}
@@ -65,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
                 if d.get('kind')=='project-repo': url=github_repo(engine.detail(int(d['id']))['project']['repo_url'])
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
+            elif path=='/api/feedback': result=engine.send_feedback(int(d['id']),d['body'],d.get('extra_cycles',0),d.get('image'),d.get('until_review',False))
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/archive-recall': engine.set_archive_recall(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
@@ -86,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/save-report':
                 pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'; file.write_text(report,encoding='utf-8'); result={'path':str(file)}
             elif path=='/api/add-agent': result={'role':engine.add_agent(int(d['id']),d['role'],d['instructions'])}
-            elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions']); result={'ok':True}
+            elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions'],d.get('preferred')); result={'ok':True}
             else: self.send({'error':'Rota inexistente'},status=404); return
             self.send(result)
         except OSError: self.send({'error':'Falha de gravação local; verifique espaço e permissões'},status=500)
