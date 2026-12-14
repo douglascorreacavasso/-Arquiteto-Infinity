@@ -44,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path=='/api/projects': result=engine.projects()
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
+            elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])
             elif path=='/api/export': self.send(engine.export(int(q['id'][0])).encode(),'text/markdown; charset=utf-8',extra={'Content-Disposition':'attachment; filename="relatorio.md"'}); return
@@ -65,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
+            elif path=='/api/archive-recall': engine.set_archive_recall(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
