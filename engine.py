@@ -256,6 +256,11 @@ class Engine:
                 body TEXT NOT NULL, created REAL NOT NULL, effective_cycle INTEGER NOT NULL,
                 image_name TEXT NOT NULL DEFAULT '', image_mime TEXT NOT NULL DEFAULT '',
                 image_data BLOB, image_sha TEXT NOT NULL DEFAULT '')""")
+            cols={x['name'] for x in c.execute('PRAGMA table_info(user_feedback)')}
+            if 'max_cycle' not in cols: c.execute('ALTER TABLE user_feedback ADD COLUMN max_cycle INTEGER NOT NULL DEFAULT 0')
+            if 'resolved_cycle' not in cols: c.execute('ALTER TABLE user_feedback ADD COLUMN resolved_cycle INTEGER NOT NULL DEFAULT 0')
+            if 'user_report' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
+                c.execute("ALTER TABLE attempts ADD COLUMN user_report TEXT NOT NULL DEFAULT ''")
             c.execute("CREATE INDEX IF NOT EXISTS feedback_project ON user_feedback(project,id)")
             c.execute("""CREATE TABLE IF NOT EXISTS attempt_feedback(
                 attempt INTEGER NOT NULL REFERENCES attempts(id), feedback INTEGER NOT NULL REFERENCES user_feedback(id),
@@ -304,9 +309,10 @@ class Engine:
             if not c.execute('UPDATE projects SET repo_url=? WHERE id=?',(url,pid)).rowcount: raise ValueError('Projeto inexistente')
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
-    def send_feedback(self,pid,body,extra_cycles=0,image=None):
+    def send_feedback(self,pid,body,extra_cycles=0,image=None,until_review=False):
         if not isinstance(body,str) or not body.strip() or len(body)>12000:
             raise ValueError('Escreva uma orientação de até 12.000 caracteres')
+        if type(until_review) is not bool or (until_review and extra_cycles<1): raise ValueError('Defina um teto de ciclos adicionais para revisão automática')
         if type(extra_cycles) is not int or not 0<=extra_cycles<=1000000:
             raise ValueError('Quantidade de ciclos adicionais inválida')
         name=mime=digest=''; raw=None
@@ -325,17 +331,19 @@ class Engine:
             c.execute('BEGIN IMMEDIATE')
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            pending=c.execute("""SELECT count(*),coalesce(sum(length(body)),0),coalesce(sum(image_data IS NOT NULL),0) FROM user_feedback f WHERE f.project=? AND NOT EXISTS(
-                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado')""",(pid,)).fetchone()
+            pending=c.execute("""SELECT count(*),coalesce(sum(length(body)),0),coalesce(sum(image_data IS NOT NULL),0) FROM user_feedback f WHERE f.project=? AND ((f.max_cycle>0 AND f.resolved_cycle=0 AND f.max_cycle>=?) OR NOT EXISTS(
+                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado'))""",(pid,p['done']+1)).fetchone()
             if pending[0]>=20 or pending[1]+len(body)>30000 or (raw is not None and pending[2]>=3):
                 raise ValueError('Há muitas orientações pendentes. Execute um ciclo antes de enviar outras.')
             running=c.execute("SELECT max(cycle) FROM attempts WHERE project=? AND status='Executando'",(pid,)).fetchone()[0]
-            effective=max(p['done']+1,(running or 0)+1)
-            target=max(p['target']+extra_cycles,effective)
-            if target>1000000: raise ValueError('Meta ultrapassa 1.000.000 de ciclos')
-            fid=c.execute("INSERT INTO user_feedback(project,body,created,effective_cycle,image_name,image_mime,image_data,image_sha) VALUES(?,?,?,?,?,?,?,?)",(pid,body.strip(),time.time(),effective,name,mime,raw,digest)).lastrowid
+            effective=p['done']+1
+            minimum=max(p['target'],effective,(running or 0)+1)
+            maximum=max(minimum,p['target']+extra_cycles) if until_review else 0
+            target=minimum if until_review else max(p['target']+extra_cycles,minimum)
+            if max(target,maximum)>1000000: raise ValueError('Meta ultrapassa 1.000.000 de ciclos')
+            fid=c.execute("INSERT INTO user_feedback(project,body,created,effective_cycle,image_name,image_mime,image_data,image_sha,max_cycle) VALUES(?,?,?,?,?,?,?,?,?)",(pid,body.strip(),time.time(),effective,name,mime,raw,digest,maximum)).lastrowid
             c.execute("UPDATE projects SET target=?,status=CASE WHEN status='Concluído (texto)' THEN 'Pausado' ELSE status END WHERE id=?",(target,pid))
-        return {'id':fid,'effective_cycle':effective,'target':target,'image_stored':raw is not None}
+        return {'id':fid,'effective_cycle':effective,'target':target,'image_stored':raw is not None,'max_cycle':maximum}
 
     def feedback_image(self,pid,fid):
         with self.db() as c:
@@ -349,12 +357,12 @@ class Engine:
             c.execute('BEGIN')
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            a=c.execute("SELECT id,cycle,reason FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle DESC LIMIT 1",(pid,)).fetchone()
+            a=c.execute("SELECT id,cycle,reason,user_report FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle DESC LIMIT 1",(pid,)).fetchone()
             contributions=[] if not a else [dict(m) for m in c.execute("SELECT role,content FROM messages WHERE project=? AND attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(pid,a['id']))]
-            pending=c.execute("""SELECT count(*) FROM user_feedback f WHERE f.project=? AND NOT EXISTS(
-                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado')""",(pid,)).fetchone()[0]
+            pending=c.execute("""SELECT count(*) FROM user_feedback f WHERE f.project=? AND ((f.max_cycle>0 AND f.resolved_cycle=0) OR NOT EXISTS(
+                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado'))""",(pid,)).fetchone()[0]
         return {'done':p['done'],'target':p['target'],'status':p['status'],'pending_feedback':pending,
-            'summary':p['summary'],'last_cycle':a['cycle'] if a else None,'review':a['reason'] if a else '',
+            'summary':p['summary'],'last_cycle':a['cycle'] if a else None,'review':a['reason'] if a else '', 'user_report':a['user_report'] if a else '',
             'contributions':contributions,'final':bool(p['done']>=p['target'] and not pending),
             'note':'Resultado textual revisado, não comprovação de alterações externas. Uma imagem enviada ao modelo não prova que o defeito foi corrigido.'}
 
@@ -362,7 +370,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') AS included
                 FROM user_feedback f WHERE f.project=? ORDER BY f.id DESC LIMIT 100""",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
@@ -647,9 +655,9 @@ class Engine:
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()); n=p['done']+1
             if n>p['target']: return False
             aid=c.execute("INSERT INTO attempts(project,cycle,status,started) VALUES(?,?,'Executando',?)",(pid,n,time.time())).lastrowid
-            feedback=c.execute("""SELECT f.id,f.body,f.image_name,f.image_sha,
-                CASE WHEN NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') THEN 1 ELSE 0 END AS pending
-                FROM user_feedback f WHERE f.project=? AND f.effective_cycle<=? ORDER BY pending DESC,f.id DESC LIMIT 20""",(pid,n)).fetchall()
+            feedback=c.execute("""SELECT f.id,f.body,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
+                CASE WHEN (f.max_cycle>=? AND f.resolved_cycle=0) OR NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') THEN 1 ELSE 0 END AS pending
+                FROM user_feedback f WHERE f.project=? AND f.effective_cycle<=? ORDER BY pending DESC,f.id DESC LIMIT 20""",(n,pid,n)).fetchall()
             images=[dict(row) for row in c.execute("""SELECT f.id,f.image_data,f.image_mime,f.image_sha FROM user_feedback f
                 WHERE f.project=? AND f.effective_cycle<=? AND f.image_data IS NOT NULL AND NOT EXISTS(
                 SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') ORDER BY f.id""",(pid,n))]
@@ -674,7 +682,11 @@ class Engine:
                 extra,_=self._answer(p,aid,role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
                 contributions.append(role+':\n'+extra)
             combined='\n\n'.join(contributions)
-            review,_=self._answer(p,aid,'Revisor',base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined,provider)
+            review_prompt=base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined
+            if feedback or n>=p['target']:
+                unresolved=[x['id'] for x in feedback if x['max_cycle']>=n and not x['resolved_cycle']]
+                review_prompt+='\nInclua no JSON user_report (texto destinado ao usuário, resultados, ressalvas e pendências, sem inventar execução externa). Para os pedidos de revisão automática '+json.dumps(unresolved)+', inclua resolved_feedback (lista de IDs) somente se a contribuição demonstra que o pedido foi atendido no escopo textual. Não declare correção externa sem evidência.'
+            review,_=self._answer(p,aid,'Revisor',review_prompt,provider)
             clean=re.sub(r'^```(?:json)?\s*|\s*```$','',review.strip()); verdict=json.loads(clean)
             if not isinstance(verdict,dict) or type(verdict.get('accepted')) is not bool or any(not isinstance(verdict.get(k),str) or not verdict[k].strip() for k in ('reason','next','summary')): raise ValueError('Parecer incompleto')
             digest=hashlib.sha256(combined.encode()).hexdigest()
@@ -683,7 +695,16 @@ class Engine:
                 ok=verdict['accepted'] and not duplicate
                 reason='Contribuição idêntica a anterior' if duplicate else verdict['reason']
                 c.execute('UPDATE attempts SET status=?,finished=?,reason=?,digest=? WHERE id=?',('Validado' if ok else 'Rejeitado',time.time(),reason,digest,aid))
-                if ok: c.execute('UPDATE projects SET done=done+1,summary=? WHERE id=?',((verdict['summary']+'\nPróximo foco: '+verdict['next'])[:10000],pid))
+                if ok:
+                    c.execute('UPDATE projects SET done=done+1,summary=? WHERE id=?',((verdict['summary']+'\nPróximo foco: '+verdict['next'])[:10000],pid))
+                    report=verdict.get('user_report','')
+                    if isinstance(report,str): c.execute('UPDATE attempts SET user_report=? WHERE id=?',(report[:30000],aid))
+                    ids=verdict.get('resolved_feedback',[])
+                    allowed={x['id'] for x in feedback if x['max_cycle'] and not x['resolved_cycle']}
+                    if isinstance(ids,list):
+                        c.executemany('UPDATE user_feedback SET resolved_cycle=? WHERE project=? AND id=? AND resolved_cycle=0',[(n,pid,i) for i in set(x for x in ids if type(x) is int) if i in allowed])
+                    cap=c.execute('SELECT max(max_cycle) FROM user_feedback WHERE project=? AND max_cycle>? AND resolved_cycle=0',(pid,n)).fetchone()[0]
+                    if cap: c.execute('UPDATE projects SET target=max(target,?) WHERE id=?',(n+1,pid))
                 else: c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' THEN status ELSE 'Bloqueado' END WHERE id=?",(pid,))
             return ok
         except Exception as e:
