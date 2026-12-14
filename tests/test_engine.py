@@ -421,4 +421,18 @@ class Test(unittest.TestCase):
         self.assertEqual(self.e.detail(p)['model_layout'],{'ollama|gemma3:4b':[130,260]})
         self.assertEqual(self.e.detail(q)['model_layout'],{})
         with self.assertRaises(ValueError): self.e.set_model_position(p,'ollama|gemma3:4b',900,260)
+    def test_image_provider_payloads_include_actual_bytes(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers(); p.configure({'local_models':['gemma3:4b'],'models':{'openai':'gpt-test','gemini':'gemini-test'},'keys':{'openai':'fixture','gemini':'fixture'}})
+        img=[{'image_data':b'abc','image_mime':'image/png'}]
+        with patch('engine.local_json',return_value={'message':{'content':'Resposta'}}) as req:
+            p.call_image_model('ollama','gemma3:4b','system','prompt',img)
+            self.assertEqual(req.call_args.args[1]['messages'][1]['images'],['YWJj'])
+        with patch('engine.request_json',return_value={'output':[{'content':[{'type':'output_text','text':'Resposta'}]}]}) as req:
+            p.call_image_model('openai','gpt-test','system','prompt',img)
+            self.assertEqual(req.call_args.args[1]['input'][0]['content'][1]['image_url'],'data:image/png;base64,YWJj')
+        with patch('engine.request_json',return_value={'candidates':[{'content':{'parts':[{'text':'Resposta'}]}}]}) as req:
+            p.call_image_model('gemini','gemini-test','system','prompt',img)
+            self.assertEqual(req.call_args.args[1]['contents'][0]['parts'][1]['inline_data']['data'],'YWJj')
 if __name__=='__main__': unittest.main()
