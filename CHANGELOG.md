@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 0.10.0 — Central de operações e diagnóstico
+- Layout mais compacto, cartões de atividade por agente e modelo real, duração e distinção entre configuração, resposta e validação.
+- Seleção de texto estável, cópia por mensagem ou conjunto, acompanhamento opcional, arquivo de conversas preservado.
+- Metadados Ollama, perfis heurísticos, seleção leve recomendada, roteamento automático por função e testes individuais/sequenciais com tokens/s.
+- Testes explícitos de geração GPT/Gemini, validação de identificadores e composição automática complementar de equipes.
+- Quatro novos testes de núcleo com fixtures; desempenho local, renderização e clipboard no Windows ainda precisam de validação de usuário.
+
 ## 0.9.0 — Configuração guiada e arquivo de conversas
 - Catálogos GPT e Gemini autenticados sob demanda; seleção de identificadores e orientação de criação de chaves oficiais. Não há chave compartilhada nem validação de inferência por listagem.
 - Busca histórica paginada por agente, texto e estado; recuperação lexical opcional de sessões arquivadas aceitas, com referências à mensagem/ciclo/sessão.
