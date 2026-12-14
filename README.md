@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.7.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.8.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -20,7 +20,7 @@ Três agentes base (planejador, especialista, revisor) e até oito especialistas
 - Execute `python -m unittest discover -s tests -v`.
 
 ## Limitações
-MVP textual com exportação de documento HTML e pacote de evidências; equipes planejadas por IA, imagens, DOCX/PDF nativos, aprendizagem adaptativa, orçamento monetário, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
+MVP textual com exportação de documento HTML e pacote de evidências; equipes planejadas por IA, imagens, DOCX/PDF nativos, aprendizagem baseada em qualidade e generalização entre projetos, orçamento monetário, cálculo real de tokens e memória semântica ainda planejados. A meta de um milhão de ciclos não garante prazo nem custo. Integrações reais e compilação Windows ainda precisam de validação. Os testes automatizados usam provedores simulados. As imagens de conceito não são capturas reais.
 
 Dados locais em `%LOCALAPPDATA%/ArquitetoInfinity/`. Não publique banco, logs privados ou chaves.
 
@@ -44,3 +44,6 @@ Após pelo menos um ciclo aceito, use Gerar pacote de entrega na auditoria. O ZI
 
 ## Configuração de motores e repositórios (0.7.0)
 O campo GitHub opcional é armazenado por projeto e incluído na auditoria/entrega; não autoriza acesso automático ao código. O catálogo Ollama consulta `/api/tags` e `ollama list` no mesmo servidor local, aceita porta configurável e mostra erros separados. A seleção múltipla alterna modelos por papel e ciclo e registra o modelo efetivamente chamado, com fallback sujeito ao orçamento. Modelos selecionados e chaves são de sessão; não cole segredos em projetos, relatórios ou GitHub. Use https://platform.openai.com/api-keys e https://aistudio.google.com/apikey para criar chaves próprias. GitHub não é motor de IA e o aplicativo não utiliza token GitHub nesta versão. Para outra integração, crie token restrito em https://github.com/settings/personal-access-tokens/new. Não há garantia de detecção de modelos em servidores ou perfis distintos; confira OLLAMA_HOST e OLLAMA_MODELS.
+
+## Aprendizado operacional inicial (0.8.0)
+Em um projeto pausado, marque **Otimizar modelos Ollama do planejador**. A opção fica desligada por padrão. Com pelo menos dois modelos locais selecionados, o sistema calibra até obter três amostras por modelo (janela das últimas 20 chamadas respondidas ou falhas por modelo/papel/projeto). Prioriza maior taxa de resposta e, em empate, menor latência média. A cada quinto ciclo lógico após calibração, usa a ordem rotativa anterior para explorar. Registra candidatos, política e métricas para auditoria. Não altera o revisor ou especialista, não habilita API remota, não muda o orçamento e não executa chamadas adicionais somente para aprender. Não é treinamento dos pesos do LLM nem garantia de qualidade. Desmarque para restaurar a rotação. Dados e resultados de outros projetos não são usados.
