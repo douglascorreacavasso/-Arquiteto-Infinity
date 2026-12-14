@@ -412,7 +412,7 @@ class Test(unittest.TestCase):
         p=self.make(target=1)
         self.e.set_agent(p,'Planejador','Planejamento','openai|fixture')
         self.assertTrue(self.e.cycle(p)); self.assertEqual(self.fake.calls,['ollama']*3)
-        self.assertEqual(self.e.detail(p)['agents'][0]['preferred_model'],'openai|fixture')
+        self.assertEqual(next(a for a in self.e.detail(p)['agents'] if a['role']=='Planejador')['preferred_model'],'openai|fixture')
         with self.assertRaises(ValueError): self.e.set_agent(p,'Planejador','Planejamento','invalid')
     def test_model_layout_is_persistent_and_isolated(self):
         p=self.make(); q=self.make()
