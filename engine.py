@@ -53,13 +53,28 @@ def local_json(url,data=None,timeout=8):
 def model_names(values):
     return list(dict.fromkeys(s.strip() for s in values if isinstance(s,str) and 0<len(s.strip())<=150 and not any(ord(c)<32 for c in s)))
 
+def local_profile(name,metadata=None):
+    metadata=metadata or {}; details=metadata.get('details') or {}
+    low=name.lower(); family=str(details.get('family','')).lower()
+    embedding=any(x in low or x in family for x in ('embed','bge','e5-','nomic-bert'))
+    code=any(x in low for x in ('coder','codellama','codegemma','starcoder','deepseek-coder'))
+    vision=any(x in low for x in ('-vl','llava','vision','minicpm-v'))
+    raw=details.get('parameter_size','')
+    match=re.search(r'(\d+(?:\.\d+)?)\s*[bB]\b',str(raw)) or re.search(r'(\d+(?:\.\d+)?)b(?:\b|[-:])',low)
+    params=float(match[1]) if match else None
+    size=metadata.get('size')
+    gb=round(size/1e9,2) if type(size) is int and size>0 else None
+    weight='Desconhecido' if params is None and gb is None else ('Leve' if (params is not None and params<=4) or (params is None and gb<=3) else 'Médio' if (params is not None and params<=9) or (params is None and gb<=7) else 'Pesado' if (params is not None and params<=34) or (params is None and gb<=22) else 'Muito pesado')
+    purpose='Embeddings — não conversa' if embedding else 'Código' if code else 'Visão (estimada)' if vision else 'Gestão / triagem' if weight=='Leve' else 'Texto / análise'
+    return {'name':name,'parameters_b':params,'size_gb':gb,'quantization':details.get('quantization_level',''),'weight':weight,'purpose':purpose,'embedding':embedding,'code':code,'vision':vision}
+
 class Providers:
     def __init__(self):
         self.keys={'openai':os.getenv('OPENAI_API_KEY',''),'gemini':os.getenv('GEMINI_API_KEY','') or os.getenv('GOOGLE_API_KEY','')}
         self.models={'openai':os.getenv('INFINITY_GPT_MODEL',''),'gemini':os.getenv('INFINITY_GEMINI_MODEL',''),'ollama':os.getenv('INFINITY_OLLAMA_MODEL','')}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
-        self.local_models=model_names([self.models['ollama']])
+        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.benchmarks={}; self.probes={}; self.auto_local=False
     def discover_local(self,endpoint=None):
         endpoint=local_endpoint(endpoint or self.endpoint)
         found=[]; sources={}; diagnostics=[]
@@ -68,6 +83,7 @@ class Providers:
             if not isinstance(data,dict) or not isinstance(data.get('models'),list): raise ProviderError('Catálogo inválido')
             names=model_names([x.get('name') or x.get('model') for x in data['models'] if isinstance(x,dict)])
             found.extend(names); sources['api']=len(names)
+            self.catalog[endpoint]={x.get('name') or x.get('model'):x for x in data['models'] if isinstance(x,dict) and isinstance(x.get('name') or x.get('model'),str)}
         except ProviderError as e: diagnostics.append('API /api/tags: '+str(e))
         exe=shutil.which('ollama')
         if not exe and os.name=='nt':
@@ -82,7 +98,8 @@ class Providers:
                     found.extend(names); sources['cli']=len(names)
             except (OSError,subprocess.TimeoutExpired): diagnostics.append('CLI ollama list: indisponível ou tempo excedido')
         else: diagnostics.append('Executável ollama não encontrado no PATH ou instalação padrão')
-        return {'models':sorted(model_names(found),key=str.casefold),'endpoint':endpoint,'sources':sources,'diagnostics':diagnostics}
+        names=sorted(model_names(found),key=str.casefold)
+        return {'models':names,'profiles':[self.profile(n,endpoint) for n in names],'endpoint':endpoint,'sources':sources,'diagnostics':diagnostics}
     def list_local(self): return self.discover_local()['models']
     def discover_remote(self,provider,key=''):
         # Explicit user action; never include credentials in URLs, logs, or responses.
@@ -110,12 +127,61 @@ class Providers:
         else: raise ProviderError('Catálogo excedeu o limite de páginas')
         return {'models':sorted(model_names(names),key=str.casefold),'note':'Modelos que anunciam generateContent. A listagem não garante saldo ou acesso à geração.'}
 
+    def profile(self,name,endpoint=None):
+        endpoint=endpoint or self.endpoint
+        result=local_profile(name,self.catalog.get(endpoint,{}).get(name))
+        result['benchmark']=self.benchmarks.get((endpoint,name))
+        return result
+    def benchmark_local(self,name,endpoint=None):
+        endpoint=local_endpoint(endpoint or self.endpoint)
+        if not isinstance(name,str) or name not in self.catalog.get(endpoint,{}) and name not in self.local_models:
+            raise ValueError('Detecte ou selecione o modelo antes de testar')
+        if self.profile(name,endpoint)['embedding']: raise ValueError('Modelo de embeddings não gera conversa')
+        t=time.monotonic()
+        try:
+            d=local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=120)
+            if not d.get('done') or not str(d.get('response','')).strip(): raise ProviderError('Sem resposta textual completa')
+            count=d.get('eval_count',0); duration=d.get('eval_duration',0)
+            result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if duration>0 else None,'error':''}
+        except ProviderError as e:
+            result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
+        self.benchmarks[(endpoint,name)]=result
+        return result
+    def test_remote(self,provider,model,key=''):
+        if provider not in ('openai','gemini') or not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',model):
+            raise ValueError('Informe o identificador técnico do modelo, sem espaços')
+        if not isinstance(key,str) or len(key)>4096: raise ValueError('Chave inválida')
+        key=key.strip() or self.keys.get(provider,'')
+        if not key: raise ValueError('Cole a chave de API primeiro')
+        t=time.monotonic()
+        try:
+            if provider=='openai':
+                d=request_json('https://api.openai.com/v1/responses',{'model':model,'input':'Responda apenas OK.','max_output_tokens':128,'store':False},{'Authorization':'Bearer '+key})
+                out=' '.join(x.get('text','') for item in d.get('output',[]) for x in item.get('content',[]) if x.get('type')=='output_text')
+            else:
+                url='https://generativelanguage.googleapis.com/v1beta/models/'+urllib.parse.quote(model.removeprefix('models/'),safe='')+':generateContent'
+                d=request_json(url,{'contents':[{'parts':[{'text':'Responda apenas OK.'}]}],'generationConfig':{'maxOutputTokens':128}},{'x-goog-api-key':key})
+                out=' '.join(x.get('text','') for item in d.get('candidates',[]) for x in item.get('content',{}).get('parts',[]) if not x.get('thought'))
+            if not out.strip(): raise ProviderError('Sem resposta textual; confira modelo, quota e configuração')
+            result={'ok':True,'seconds':round(time.monotonic()-t,2),'error':''}
+        except ProviderError as e: result={'ok':False,'seconds':round(time.monotonic()-t,2),'error':str(e)}
+        # A test with an unsaved key is displayed only in the configuration form.
+        if key==self.keys.get(provider) and model==self.models.get(provider):
+            self.probes[provider]=dict(result,model=model)
+        return result
     def candidates(self,p,role,cycle):
         if p!='ollama': return [self.models[p]] if self.available(p) else []
-        pool=self.local_models
+        pool=[n for n in self.local_models if not self.profile(n)['embedding']]
         if not pool: return []
         offset=({'Planejador':0,'Especialista':1,'Revisor':2}.get(role,1)+cycle)%len(pool)
-        return pool[offset:]+pool[:offset]
+        rotated=pool[offset:]+pool[:offset]
+        if not self.auto_local: return rotated
+        def score(name):
+            x=self.profile(name); b=x['benchmark'] or {}; weight={'Leve':0,'Médio':1,'Desconhecido':2,'Pesado':3,'Muito pesado':4}[x['weight']]
+            failed=b.get('ok') is False
+            if role=='Planejador': return (failed,weight,x['code'],x['vision'],-(b.get('tokens_per_second') or 0))
+            return (failed,weight>=3,not x['code'] if any(k in role.casefold() for k in ('técnico','teste','código','especialista')) else False,weight==0,weight,-(b.get('tokens_per_second') or 0))
+        return sorted(rotated,key=score)
     def call_model(self,p,model,system,prompt):
         return self.call(p,system,prompt,model=model)
     def configure(self, data):
@@ -131,6 +197,11 @@ class Providers:
         for p in ('openai','gemini'):
             if p in data.get('models',{}): models[p]=str(data['models'][p]).strip()[:150]
         models['ollama']=pool[0] if pool else ''
+        for p in ('openai','gemini'):
+            if models[p] and not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',models[p]): raise ValueError('Identificador de modelo '+p+' inválido: use o nome técnico sem espaços, não o nome da chave')
+        pool=[n for n in pool if not self.profile(n,endpoint)['embedding']]
+        models['ollama']=pool[0] if pool else ''
+        self.auto_local=bool(data.get('auto_local',self.auto_local)); self.probes={}
         self.endpoint=endpoint; self.local_models=pool; self.models=models
         for p in self.keys:
             if data.get('keys',{}).get(p): self.keys[p]=str(data['keys'][p]).strip()
@@ -220,7 +291,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
                 sum(status='Interrompido') AS interrupted,
                 avg(CASE WHEN status='Respondido' THEN finished-started END) AS mean_seconds
@@ -409,6 +480,9 @@ class Engine:
             result={p:{'model':m,'configured':self.providers.available(p),'cooldown_seconds':max(0,round(self.cooldowns.get(p,0)-time.monotonic()))} for p,m in self.providers.models.items()}
             result['ollama']['models']=getattr(self.providers,'local_models',[self.providers.models.get('ollama','')])
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
+            result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
+            if hasattr(self.providers,'profile'): result['ollama']['profiles']=[self.providers.profile(n) for n in result['ollama']['models']]
+            for p in ('openai','gemini'): result[p]['probe']=getattr(self.providers,'probes',{}).get(p)
             return result
 
     def _answer(self,p,aid,role,context,used=None):
