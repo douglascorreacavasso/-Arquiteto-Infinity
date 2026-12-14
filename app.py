@@ -3,6 +3,7 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
 from engine import Engine, ProviderError
+from deliveries import create_delivery
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
 # Prevent simultaneous processes from recovering or writing the same database.
@@ -56,12 +57,14 @@ class Handler(BaseHTTPRequestHandler):
                     if engine.active: raise ValueError('Pause todos os projetos antes de alterar motores')
                     engine.providers.configure(d)
                 result={'ok':True}
+            elif path=='/api/delivery': result=create_delivery(engine,int(d['id']),DATA/'deliveries')
             elif path=='/api/save-report':
                 pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'; file.write_text(report,encoding='utf-8'); result={'path':str(file)}
             elif path=='/api/add-agent': result={'role':engine.add_agent(int(d['id']),d['role'],d['instructions'])}
             elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions']); result={'ok':True}
             else: self.send({'error':'Rota inexistente'},status=404); return
             self.send(result)
+        except OSError: self.send({'error':'Falha de gravação local; verifique espaço e permissões'},status=500)
         except (ValueError,KeyError,TypeError,ProviderError) as e: self.send({'error':str(e)},status=400)
 
 def main():
