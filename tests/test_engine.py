@@ -414,4 +414,11 @@ class Test(unittest.TestCase):
         self.assertTrue(self.e.cycle(p)); self.assertEqual(self.fake.calls,['ollama']*3)
         self.assertEqual(self.e.detail(p)['agents'][0]['preferred_model'],'openai|fixture')
         with self.assertRaises(ValueError): self.e.set_agent(p,'Planejador','Planejamento','invalid')
+    def test_model_layout_is_persistent_and_isolated(self):
+        p=self.make(); q=self.make()
+        self.e.set_model_position(p,'ollama|gemma3:4b',120,250)
+        self.e.set_model_position(p,'ollama|gemma3:4b',130,260)
+        self.assertEqual(self.e.detail(p)['model_layout'],{'ollama|gemma3:4b':[130,260]})
+        self.assertEqual(self.e.detail(q)['model_layout'],{})
+        with self.assertRaises(ValueError): self.e.set_model_position(p,'ollama|gemma3:4b',900,260)
 if __name__=='__main__': unittest.main()
