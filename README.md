@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.4.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.5.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -33,3 +33,6 @@ Equipe automática usa palavras-chave e perfis fixos, não um planejador LLM. Es
 
 ## Retroalimentação corretiva (v0.4)
 Configure de 0 a 5 retentativas automáticas por ciclo. A opção é persistente e vem desativada para projetos existentes e novos. Uma rejeição pode reabrir o mesmo número de ciclo, com motivo do parecer e trechos rejeitados para diagnóstico, sem incorporar essa saída à memória aprovada. O limite é por ciclo em cada execução iniciada; retomada manual concede novo limite. Erros técnicos e de provedor não são retentados por esse mecanismo. Pausar impede a próxima tentativa, mas não interrompe uma chamada já em andamento. Cada tentativa pode consumir novas chamadas e tokens.
+
+## Orçamento e desempenho (v0.5)
+Defina um teto acumulado de chamadas por projeto, incluindo reservas que falharam ou foram interrompidas. Zero mantém o comportamento anterior sem teto local. O sistema verifica e reserva atomicamente antes de cada envio; ao atingir o limite, bloqueia sem contar ciclo incompleto. Pause o projeto para alterar o teto. Ao retomar, a tentativa incompleta recomeça, sem apagar a auditoria. O teto não representa dinheiro, tokens nem cotas do provedor. O painel mostra respostas, falhas, interrupções e latência média por modelo; não representa qualidade de respostas.
