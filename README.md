@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.3.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.4.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -30,3 +30,6 @@ Dados locais em `%LOCALAPPDATA%/ArquitetoInfinity/`. Não publique banco, logs p
 5. Confira as mensagens, auditoria, sessões e exportação Markdown. Feche e reabra para confirmar persistência. Só depois configure GPT/Gemini e autorize o envio remoto por projeto.
 
 Equipe automática usa palavras-chave e perfis fixos, não um planejador LLM. Especialistas executam em sequência antes do revisor; não há paralelismo intraequipe. APIs reais e instalação Windows ainda requerem validação local.
+
+## Retroalimentação corretiva (v0.4)
+Configure de 0 a 5 retentativas automáticas por ciclo. A opção é persistente e vem desativada para projetos existentes e novos. Uma rejeição pode reabrir o mesmo número de ciclo, com motivo do parecer e trechos rejeitados para diagnóstico, sem incorporar essa saída à memória aprovada. O limite é por ciclo em cada execução iniciada; retomada manual concede novo limite. Erros técnicos e de provedor não são retentados por esse mecanismo. Pausar impede a próxima tentativa, mas não interrompe uma chamada já em andamento. Cada tentativa pode consumir novas chamadas e tokens.
