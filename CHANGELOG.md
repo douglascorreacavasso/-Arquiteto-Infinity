@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.9.0 — Configuração guiada e arquivo de conversas
+- Catálogos GPT e Gemini autenticados sob demanda; seleção de identificadores e orientação de criação de chaves oficiais. Não há chave compartilhada nem validação de inferência por listagem.
+- Busca histórica paginada por agente, texto e estado; recuperação lexical opcional de sessões arquivadas aceitas, com referências à mensagem/ciclo/sessão.
+- Quatro testes adicionais com fixtures; sem chamada real às contas do usuário.
+
 ## 0.8.0 — Aprendizado operacional inicial
 - Roteamento adaptativo opcional para modelos Ollama do planejador, com calibração, exploração periódica, ranking por taxa de resposta e latência, auditoria persistente e retorno à rotação original.
 - Mantém a ordem dos provedores e modelos dos demais papéis; não modifica permissões ou orçamento.
