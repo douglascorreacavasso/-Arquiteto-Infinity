@@ -64,6 +64,14 @@ class Engine:
             CREATE UNIQUE INDEX IF NOT EXISTS verified_once ON attempts(project,cycle) WHERE status='Validado';''')
             if 'auto_retries' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN auto_retries INTEGER NOT NULL DEFAULT 0 CHECK(auto_retries BETWEEN 0 AND 5)')
+            if 'call_limit' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN call_limit INTEGER NOT NULL DEFAULT 0 CHECK(call_limit BETWEEN 0 AND 100000000)')
+            if 'calls_reserved' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN calls_reserved INTEGER NOT NULL DEFAULT 0')
+                c.execute('UPDATE projects SET calls_reserved=(SELECT count(*) FROM provider_calls WHERE project=projects.id)')
+            c.execute("""CREATE TRIGGER IF NOT EXISTS count_call_reservation AFTER INSERT ON provider_calls BEGIN
+                UPDATE projects SET calls_reserved=calls_reserved+1 WHERE id=NEW.project;
+            END""")
             c.execute("UPDATE provider_calls SET status='Interrompido',finished=?,error='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),))
             c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando')")
     @contextmanager
@@ -72,15 +80,16 @@ class Engine:
         try:
             with c: yield c
         finally: c.close()
-    def create(self,name,goal,target,remote=False,team='basico',auto_retries=0):
+    def create(self,name,goal,target,remote=False,team='basico',auto_retries=0,call_limit=0):
         self._validate_retries(auto_retries)
+        self._validate_call_limit(call_limit)
         if not name.strip() or not goal.strip() or len(name)>120 or len(goal)>30000 or not 1<=target<=1000000: raise ValueError('Nome, objetivo ou meta inválidos (1 a 1.000.000).')
         if team=='auto':
             text=(name+' '+goal).casefold()
             team=next((key for key,words in [('software',('software','código','programa','arquitetura','github','bug','sistema')),('pesquisa',('pesquisa','investigação','manuscrito','estudo')),('criativo',('imagem','design','arte','música','vídeo'))] if any(word in text for word in words)),'basico')
         if team not in TEAM_PRESETS: raise ValueError('Perfil de equipe inválido')
         with self.db() as c:
-            pid=c.execute('INSERT INTO projects(name,goal,target,remote,created,auto_retries) VALUES(?,?,?,?,?,?)',(name,goal,target,int(remote),time.time(),auto_retries)).lastrowid
+            pid=c.execute('INSERT INTO projects(name,goal,target,remote,created,auto_retries,call_limit) VALUES(?,?,?,?,?,?,?)',(name,goal,target,int(remote),time.time(),auto_retries,call_limit)).lastrowid
             c.executemany('INSERT INTO agents VALUES(?,?,?)',[(pid,r,s) for r,s in {**ROLES,**TEAM_PRESETS[team]}.items()]); return pid
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
@@ -88,7 +97,11 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'call_counts':{x['status']:x['n'] for x in c.execute("SELECT status,count(*) n FROM provider_calls WHERE project=? GROUP BY status",(pid,))}, 'counts':{x['status']:x['n'] for x in c.execute('SELECT status,count(*) n FROM attempts WHERE project=? GROUP BY status',(pid,))}}
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
+                sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
+                sum(status='Interrompido') AS interrupted,
+                avg(CASE WHEN status='Respondido' THEN finished-started END) AS mean_seconds
+                FROM provider_calls WHERE project=? GROUP BY provider,model ORDER BY provider,model""",(pid,))], 'call_counts':{x['status']:x['n'] for x in c.execute("SELECT status,count(*) n FROM provider_calls WHERE project=? GROUP BY status",(pid,))}, 'counts':{x['status']:x['n'] for x in c.execute('SELECT status,count(*) n FROM attempts WHERE project=? GROUP BY status',(pid,))}}
     def set_agent(self,pid,role,instructions):
         if not isinstance(instructions,str) or not instructions.strip() or len(instructions)>12000: raise ValueError('Instruções inválidas')
         with self.lock,self.db() as c:
@@ -114,11 +127,20 @@ class Engine:
         with self.lock,self.db() as c:
             if pid in self.active: raise ValueError('Pause antes de alterar a retroalimentação')
             if not c.execute('UPDATE projects SET auto_retries=? WHERE id=?',(value,pid)).rowcount: raise ValueError('Projeto inexistente')
+    @staticmethod
+    def _validate_call_limit(value):
+        if type(value) is not int or not 0<=value<=100000000: raise ValueError('Limite de chamadas: inteiro de 0 a 100.000.000 (0 = sem teto local)')
+    def set_call_limit(self,pid,value):
+        self._validate_call_limit(value)
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de alterar o orçamento')
+            if not c.execute('UPDATE projects SET call_limit=? WHERE id=?',(value,pid)).rowcount: raise ValueError('Projeto inexistente')
     def start(self,pid):
         with self.lock,self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p or p['done']>=p['target']: raise ValueError('Projeto inexistente ou meta atingida')
             if pid in self.active: raise ValueError('Projeto já ativo')
+            if p['call_limit'] and p['calls_reserved']>=p['call_limit']: raise ValueError('Limite de chamadas atingido; ajuste o orçamento para retomar')
             self.active.add(pid); c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,)); self.pool.submit(self._run,pid)
     def pause(self,pid):
         with self.lock,self.db() as c:
@@ -196,6 +218,10 @@ class Engine:
                 failures.append(f'{provider}: cooldown ativo'); continue
             t=time.monotonic(); model=self.providers.models[provider]
             with self.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                budget=c.execute('SELECT call_limit,calls_reserved FROM projects WHERE id=?',(p['id'],)).fetchone()
+                if budget['call_limit'] and budget['calls_reserved']>=budget['call_limit']:
+                    raise ProviderError('Limite de chamadas atingido; ajuste o orçamento para retomar')
                 call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
             try:
                 out=self.providers.call(provider,system,context)
@@ -257,6 +283,7 @@ class Engine:
             for a in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id',(pid,)):
                 lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'SHA-256 da contribuição: {a["digest"] or "—"}']
                 for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}',m['content']]
+            lines += [f"Chamadas reservadas: {p['calls_reserved']} / {p['call_limit'] or 'sem teto local'}", 'Reservas incluem falhas e interrupções; não equivalem a tokens ou custo monetário.']
             lines += ['## Auditoria de chamadas (inclui falhas)', 'Sessões locais independentes; não correspondem a chats da interface dos provedores.']
             for call in c.execute('SELECT id,attempt,session,role,provider,status,error FROM provider_calls WHERE project=? ORDER BY id',(pid,)):
                 lines.append(f"Chamada {call['id']} | tentativa {call['attempt']} | sessão {call['session']} | {call['role']} | {call['provider']} | {call['status']} | {call['error']}")
