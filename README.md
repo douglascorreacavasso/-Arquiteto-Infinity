@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.9.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.10.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -56,3 +56,9 @@ Em um projeto pausado, marque **Otimizar modelos Ollama do planejador**. A opç�
 
 ## Arquivo de conversas (0.9.0)
 Use Pesquisar arquivo de conversas para consultar mensagens históricas por agente, texto e estado, paginadas. A recuperação automática por palavras-chave é opcional, por projeto, limitada a três trechos de sessões arquivadas aceitas do mesmo agente (até mil mensagens candidatas); não é busca semântica. Não mistura projetos nem inclui rejeições na memória aprovada.
+
+## Painel de operações e diagnóstico dos motores (0.10.0)
+- Cartões por agente mostram o modelo efetivamente chamado, estado e tempo decorrido. Uma resposta OK indica retorno textual, não aprovação do ciclo. Conversas podem ser selecionadas e copiadas individualmente, em conjunto ou pelo arquivo; o painel não é reconstruído enquanto houver seleção de texto nele. Desative Acompanhar novas para manter sua posição.
+- Motores de IA: Detectar modelos locais apresenta parâmetros, quantização e tamanho em disco quando a API os fornece, além de classificação heurística de peso e finalidade. A seleção recomendada escolhe até dois modelos leves e um médio, excluindo embeddings e modelos de visão reconhecidos. A opção automática prioriza modelos leves para gestão e modelos adequados à análise; a política adaptativa do planejador, se ativada, continua podendo reordená-los. Nenhum modelo é baixado automaticamente. Modelos pesados podem ser escolhidos manualmente.
+- Testar por modelo ou testar selecionados em sequência mede resposta e tokens/s do Ollama em prompt curto. Testar resposta GPT/Gemini faz uma chamada curta explícita (pode consumir cota). Pause todos os projetos antes de diagnosticar. Testes não contam como ciclos de projeto. Resultados e configuração de motores são de sessão; não são benchmarks de qualidade ou medição de VRAM. Identificador Gemini é o nome do modelo (ex.: gemini-4-neon), não Gemini API Key.
+- Organizar equipe automaticamente complementa a equipe existente por classificação nativa do objetivo, preservando instruções e respeitando o limite atual de 11 agentes por projeto. A criação automática inicial continua disponível. Não há gerente a escolher manualmente. As chamadas da equipe continuam sequenciais, não 30 modelos carregados ao mesmo tempo. O vínculo GitHub é somente referência, não acesso ou edição de código.
