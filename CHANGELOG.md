@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.8.0 — Aprendizado operacional inicial
+- Roteamento adaptativo opcional para modelos Ollama do planejador, com calibração, exploração periódica, ranking por taxa de resposta e latência, auditoria persistente e retorno à rotação original.
+- Mantém a ordem dos provedores e modelos dos demais papéis; não modifica permissões ou orçamento.
+- Três testes adicionais de ranking, isolamento e integração. Não mede qualidade intelectual nem treina pesos de modelos.
+
 ## v0.7.0
 - Repositório GitHub opcional editável, catálogo de modelos locais com API e CLI, seleção múltipla com roteamento real, instruções e links oficiais de credenciais.
 
