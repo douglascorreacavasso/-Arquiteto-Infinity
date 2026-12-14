@@ -263,6 +263,9 @@ class Engine:
             if 'resolved_cycle' not in cols: c.execute('ALTER TABLE user_feedback ADD COLUMN resolved_cycle INTEGER NOT NULL DEFAULT 0')
             if 'user_report' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
                 c.execute("ALTER TABLE attempts ADD COLUMN user_report TEXT NOT NULL DEFAULT ''")
+            c.execute("""CREATE TABLE IF NOT EXISTS model_layout(
+                project INTEGER NOT NULL REFERENCES projects(id), model_key TEXT NOT NULL,
+                x REAL NOT NULL, y REAL NOT NULL, PRIMARY KEY(project,model_key))""")
             c.execute("CREATE INDEX IF NOT EXISTS feedback_project ON user_feedback(project,id)")
             c.execute("""CREATE TABLE IF NOT EXISTS attempt_feedback(
                 attempt INTEGER NOT NULL REFERENCES attempts(id), feedback INTEGER NOT NULL REFERENCES user_feedback(id),
@@ -311,6 +314,15 @@ class Engine:
             if not c.execute('UPDATE projects SET repo_url=? WHERE id=?',(url,pid)).rowcount: raise ValueError('Projeto inexistente')
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
+    def set_model_position(self,pid,key,x,y):
+        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini)\|[A-Za-z0-9_./:-]{1,150}',key):
+            raise ValueError('Modelo inválido')
+        if type(x) not in (int,float) or type(y) not in (int,float) or not 48<=x<=552 or not 22<=y<=326:
+            raise ValueError('Posição inválida')
+        with self.db() as c:
+            if not c.execute('SELECT 1 FROM projects WHERE id=?',(pid,)).fetchone(): raise ValueError('Projeto inexistente')
+            c.execute("INSERT INTO model_layout(project,model_key,x,y) VALUES(?,?,?,?) ON CONFLICT(project,model_key) DO UPDATE SET x=excluded.x,y=excluded.y",(pid,key,x,y))
+
     def send_feedback(self,pid,body,extra_cycles=0,image=None,until_review=False):
         if not isinstance(body,str) or not body.strip() or len(body)>12000:
             raise ValueError('Escreva uma orientação de até 12.000 caracteres')
@@ -372,7 +384,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
+            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'model_layout':{x['model_key']:[x['x'],x['y']] for x in c.execute('SELECT model_key,x,y FROM model_layout WHERE project=?',(pid,))}, 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') AS included
                 FROM user_feedback f WHERE f.project=? ORDER BY f.id DESC LIMIT 100""",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
@@ -693,7 +705,7 @@ class Engine:
             combined='\n\n'.join(contributions)
             review_prompt=base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined
             if feedback or n>=p['target']:
-                unresolved=[x['id'] for x in feedback if x['max_cycle']>=n and not x['resolved_cycle']]
+                unresolved=[x['id'] for x in feedback if x['max_cycle'] and not x['resolved_cycle']]
                 review_prompt+='\nInclua no JSON user_report (texto destinado ao usuário, resultados, ressalvas e pendências, sem inventar execução externa). Para os pedidos de revisão automática '+json.dumps(unresolved)+', inclua resolved_feedback (lista de IDs) somente se a contribuição demonstra que o pedido foi atendido no escopo textual. Não declare correção externa sem evidência.'
             review,_=self._answer(p,aid,'Revisor',review_prompt,provider)
             clean=re.sub(r'^```(?:json)?\s*|\s*```$','',review.strip()); verdict=json.loads(clean)
@@ -728,6 +740,7 @@ class Engine:
             lines=[f'# {p["name"]} — relatório de execução',f'Objetivo: {p["goal"]}',f'Ciclos textuais aceitos: {p["done"]}/{p["target"]}',f'Estado: {p["status"]}', 'A aceitação por IA não certifica testes, implementação ou veracidade factual.']
             if p['repo_url']: lines.insert(2,'Repositório: '+p['repo_url'])
             for a in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id',(pid,)):
+                if a['user_report']: lines += [f'## Resposta ao usuário — ciclo {a["cycle"]}',a['user_report']]
                 lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'SHA-256 da contribuição: {a["digest"] or "—"}']
                 for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}',m['content']]
             lines += ['## Orientações adicionais do usuário']
