@@ -1,3 +1,3 @@
-ddffec847dcde9a4751f8914ada39cfc06acea5da5aeb9dd31cd3e65f60f1621  ArquitetoInfinity-Setup.exe
-Versão: 0.11.0
-Fonte: 2ea387db8390d7ef5d7c900707d7df40fd2d8511
+597d20b4907f6b872d4bc70fe93a3ed21fee60e5a22e11d1717c3178c678392a  ArquitetoInfinity-Setup.exe
+Versão: 0.12.0
+Fonte: 2f2c867319b447dc1f5d6dbb39bc1bda7a17b8a1
