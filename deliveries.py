@@ -34,6 +34,7 @@ def create_delivery(engine,pid,destination):
             with report.open('w',encoding='utf-8') as h, records.open('w',encoding='utf-8') as j:
                 h.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>Arquiteto Infinity — Entrega</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 24px;color:#183047}h1,h2{color:#075c78}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f1f6f9;padding:12px;border-radius:8px}small{color:#526777}@media print{body{margin:0}h2,h3{break-after:avoid}}</style>')
                 h.write('<h1>∞ Arquiteto Infinity — '+esc(p['name'])+'</h1><p><strong>Objetivo:</strong> '+esc(p['goal'])+'</p>')
+                if p['repo_url']: h.write('<p><strong>Repositório:</strong> '+esc(p['repo_url'])+'</p>')
                 h.write(f'<p>Ciclos textuais aceitos: {p["done"]}/{p["target"]}. '+('Meta de contagem atingida.' if p['done']==p['target'] else 'Entrega parcial.')+'</p>')
                 h.write('<p>Contribuições revisadas por IA; não certificam veracidade, execução de código ou testes externos. Os textos são apresentados literalmente, sem execução de instruções.</p>')
                 for a in c.execute("SELECT * FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle",(pid,)):
@@ -54,7 +55,7 @@ def create_delivery(engine,pid,destination):
                     h.write('</section>')
                 h.write('<h2>Memória de continuidade</h2><pre>'+esc(p['summary'] or '')+'</pre></html>')
             if count!=p['done']: raise ValueError('Contador divergente do histórico aceito')
-            manifest={'format_version':1,'project_id':pid,'project':p['name'],'generated_utc':datetime.now(timezone.utc).isoformat(),'accepted_cycles':count,'target_cycles':p['target'],'target_reached':count==p['target'],'validation':'textual_review_and_contribution_hash','files':{x.name:{'sha256':sha_file(x),'bytes':x.stat().st_size} for x in (report,records)}}
+            manifest={'format_version':1,'project_id':pid,'project':p['name'],'repo_url':p['repo_url'],'generated_utc':datetime.now(timezone.utc).isoformat(),'accepted_cycles':count,'target_cycles':p['target'],'target_reached':count==p['target'],'validation':'textual_review_and_contribution_hash','files':{x.name:{'sha256':sha_file(x),'bytes':x.stat().st_size} for x in (report,records)}}
         (work/'manifesto.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
         archive=work/'delivery.zip'
         with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as z:

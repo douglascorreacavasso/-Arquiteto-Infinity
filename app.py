@@ -2,7 +2,7 @@ import os, sys, threading, json, secrets, webbrowser
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from engine import Engine, ProviderError
+from engine import Engine, ProviderError, github_repo
 from deliveries import create_delivery
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
@@ -45,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/projects': result=engine.projects()
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
             elif path=='/api/providers': result=engine.provider_status()
-            elif path=='/api/ollama': result=engine.providers.list_local()
+            elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])
             elif path=='/api/export': self.send(engine.export(int(q['id'][0])).encode(),'text/markdown; charset=utf-8',extra={'Content-Disposition':'attachment; filename="relatorio.md"'}); return
             else: self.send({'error':'Rota inexistente'},status=404); return
             self.send(result)
@@ -56,7 +56,14 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=100000: raise ValueError('Tamanho inválido')
             d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
-            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0),d.get('call_limit',0))}
+            if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0),d.get('call_limit',0),d.get('repo_url',''))}
+            elif path=='/api/repo': engine.set_repo(int(d['id']),d.get('url','')); result={'ok':True}
+            elif path=='/api/help-link':
+                links={'openai':'https://platform.openai.com/api-keys','openai-models':'https://platform.openai.com/docs/models','gemini':'https://aistudio.google.com/apikey','gemini-models':'https://ai.google.dev/gemini-api/docs/models','github':'https://github.com/settings/personal-access-tokens/new','ollama':'https://ollama.com/download'}
+                url=links.get(d.get('kind'))
+                if d.get('kind')=='project-repo': url=github_repo(engine.detail(int(d['id']))['project']['repo_url'])
+                if not url: raise ValueError('Link não disponível')
+                webbrowser.open(url); result={'ok':True}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}

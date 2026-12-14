@@ -1,5 +1,8 @@
 # Histórico de versões
 
+## v0.7.0
+- Repositório GitHub opcional editável, catálogo de modelos locais com API e CLI, seleção múltipla com roteamento real, instruções e links oficiais de credenciais.
+
 ## Distribuição Windows — v0.6.0
 - Instalador Inno Setup com identidade fixa, interface em português, atalhos, desinstalador, proteção contra atualização com aplicativo aberto e WebView2 sob demanda.
 - Build Windows x64 via PyInstaller; fluxo automatizado publica somente após testes de núcleo, instalação, autoteste do EXE, reinstalação com preservação dos dados e desinstalação.
