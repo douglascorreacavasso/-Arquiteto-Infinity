@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.11.0 — Rede viva, orientações e resultado
+- Rede dos modelos selecionados com cores por modelo, posição persistente e partículas de respostas registradas; preferência opcional por papel.
+- Chat de orientações adicionais, imagem real em adaptadores de visão, isolamento e histórico sem sobrescrever o objetivo.
+- Revisão com teto explícito e ampliação controlada de meta; resposta do revisor ao usuário e indicação de pendências no relatório e pacote.
+- Oito novos testes de núcleo previstos; chamadas reais e validação visual Windows ainda pendentes.
+
 ## 0.10.0 — Central de operações e diagnóstico
 - Layout mais compacto, cartões de atividade por agente e modelo real, duração e distinção entre configuração, resposta e validação.
 - Seleção de texto estável, cópia por mensagem ou conjunto, acompanhamento opcional, arquivo de conversas preservado.
