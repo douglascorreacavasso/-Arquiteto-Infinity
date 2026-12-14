@@ -185,6 +185,8 @@ class Providers:
         return sorted(rotated,key=score)
     def call_model(self,p,model,system,prompt):
         return self.call(p,system,prompt,model=model)
+    def call_image_model(self,p,model,system,prompt,images):
+        return self.call(p,system,prompt,model=model,images=images)
     def configure(self, data):
         endpoint=local_endpoint(data.get('endpoint',self.endpoint))
         values=data.get('local_models')
@@ -207,17 +209,22 @@ class Providers:
         for p in self.keys:
             if data.get('keys',{}).get(p): self.keys[p]=str(data['keys'][p]).strip()
     def available(self,p): return bool(self.models.get(p) and (p=='ollama' or self.keys.get(p)))
-    def call(self,p,system,prompt,model=None):
+    def call(self,p,system,prompt,model=None,images=None):
         model=model or self.models[p]
         if not self.available(p): raise ProviderError('Modelo ou credencial não configurado')
+        images=images or []
         if p=='ollama':
-            d=local_json(self.endpoint+'/api/chat',{'model':model,'stream':False,'messages':[{'role':'system','content':system},{'role':'user','content':prompt}]},timeout=120); out=d.get('message',{}).get('content','')
+            user={'role':'user','content':prompt}
+            if images: user['images']=[base64.b64encode(x['image_data']).decode('ascii') for x in images]
+            d=local_json(self.endpoint+'/api/chat',{'model':model,'stream':False,'messages':[{'role':'system','content':system},user]},timeout=120); out=d.get('message',{}).get('content','')
         elif p=='openai':
-            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':prompt,'store':False},{'Authorization':'Bearer '+self.keys[p]}); out='\n'.join(c.get('text','') for i in d.get('output',[]) for c in i.get('content',[]) if c.get('type')=='output_text')
+            payload=prompt if not images else [{'role':'user','content':[{'type':'input_text','text':prompt}]+[{'type':'input_image','image_url':'data:'+x['image_mime']+';base64,'+base64.b64encode(x['image_data']).decode('ascii')} for x in images]}]
+            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':payload,'store':False},{'Authorization':'Bearer '+self.keys[p]}); out='\n'.join(c.get('text','') for i in d.get('output',[]) for c in i.get('content',[]) if c.get('type')=='output_text')
             if d.get('status') not in (None,'completed'): raise ProviderError('Resposta remota incompleta')
         elif p=='gemini':
             model=urllib.parse.quote(model.removeprefix('models/'),safe='')
-            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':[{'text':prompt}]}]},{'x-goog-api-key':self.keys[p]}); out='\n'.join(x.get('text','') for c in d.get('candidates',[]) if c.get('finishReason') in (None,'STOP') for x in c.get('content',{}).get('parts',[]) if not x.get('thought'))
+            parts=[{'text':prompt}]+[{'inline_data':{'mime_type':x['image_mime'],'data':base64.b64encode(x['image_data']).decode('ascii')}} for x in images]
+            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); out='\n'.join(x.get('text','') for c in d.get('candidates',[]) if c.get('finishReason') in (None,'STOP') for x in c.get('content',{}).get('parts',[]) if not x.get('thought'))
         else: raise ProviderError('Motor desconhecido')
         if not isinstance(out,str) or not out.strip(): raise ProviderError('Resposta vazia')
         return out.strip()
@@ -318,6 +325,10 @@ class Engine:
             c.execute('BEGIN IMMEDIATE')
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
+            pending=c.execute("""SELECT count(*),coalesce(sum(length(body)),0),coalesce(sum(image_data IS NOT NULL),0) FROM user_feedback f WHERE f.project=? AND NOT EXISTS(
+                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado')""",(pid,)).fetchone()
+            if pending[0]>=20 or pending[1]+len(body)>30000 or (raw is not None and pending[2]>=3):
+                raise ValueError('Há muitas orientações pendentes. Execute um ciclo antes de enviar outras.')
             running=c.execute("SELECT max(cycle) FROM attempts WHERE project=? AND status='Executando'",(pid,)).fetchone()[0]
             effective=max(p['done']+1,(running or 0)+1)
             target=max(p['target']+extra_cycles,effective)
@@ -345,7 +356,7 @@ class Engine:
         return {'done':p['done'],'target':p['target'],'status':p['status'],'pending_feedback':pending,
             'summary':p['summary'],'last_cycle':a['cycle'] if a else None,'review':a['reason'] if a else '',
             'contributions':contributions,'final':bool(p['done']>=p['target'] and not pending),
-            'note':'Resultado textual revisado, não comprovação de alterações externas ou de resolução de imagens.'}
+            'note':'Resultado textual revisado, não comprovação de alterações externas. Uma imagem enviada ao modelo não prova que o defeito foi corrigido.'}
 
     def detail(self,pid):
         with self.db() as c:
@@ -582,7 +593,7 @@ class Engine:
                 result[p]['probe']=getattr(self.providers,'probes',{}).get(p) if identity==current else None
             return result
 
-    def _answer(self,p,aid,role,context,used=None):
+    def _answer(self,p,aid,role,context,used=None,images=None):
         # Different provider for review where configured; local-only never transmits externally.
         order={'Planejador':['ollama','openai','gemini'],'Especialista':['openai','gemini','ollama'],'Revisor':['gemini','openai','ollama']}.get(role,['openai','gemini','ollama'])
         if used: order=sorted(order,key=lambda x:x==used)
@@ -596,6 +607,14 @@ class Engine:
         if role=='Planejador' and p['adaptive_routing']:
             ranked=iter(self._rank_local_planners(p,aid,[model for provider,model in choices if provider=='ollama']))
             choices=[(provider,next(ranked) if provider=='ollama' else model) for provider,model in choices]
+        if images:
+            if not hasattr(self.providers,'call_image_model'): raise ProviderError('Nenhum adaptador de imagem disponível')
+            # Prefer known vision-capable local models; remote candidates remain subject to project consent.
+            choices=[(provider,model) for provider,model in choices if provider!='ollama' or
+                (hasattr(self.providers,'profile') and (self.providers.profile(model)['vision'] or
+                (model.lower().startswith('gemma3:') and not model.lower().startswith('gemma3:1b'))))]
+            if not choices: raise ProviderError('Selecione um modelo com visão ou autorize um provedor multimodal; a imagem não foi analisada')
+            context+='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
         for provider,model in choices:
             with self.lock:
                 cooling=self.cooldowns.get(provider,0)>time.monotonic()
@@ -609,7 +628,7 @@ class Engine:
                     raise ProviderError('Limite de chamadas atingido; ajuste o orçamento para retomar')
                 call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
             try:
-                out=self.providers.call_model(provider,model,system,context) if hasattr(self.providers,'call_model') else self.providers.call(provider,system,context)
+                out=self.providers.call_image_model(provider,model,system,context,images) if images else self.providers.call_model(provider,model,system,context) if hasattr(self.providers,'call_model') else self.providers.call(provider,system,context)
             except Exception as e:
                 error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
                 if error=='HTTP 429':
@@ -628,7 +647,12 @@ class Engine:
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()); n=p['done']+1
             if n>p['target']: return False
             aid=c.execute("INSERT INTO attempts(project,cycle,status,started) VALUES(?,?,'Executando',?)",(pid,n,time.time())).lastrowid
-            feedback=c.execute("SELECT id,body,image_name,image_sha FROM user_feedback WHERE project=? AND effective_cycle<=? ORDER BY id DESC LIMIT 20",(pid,n)).fetchall()
+            feedback=c.execute("""SELECT f.id,f.body,f.image_name,f.image_sha,
+                CASE WHEN NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') THEN 1 ELSE 0 END AS pending
+                FROM user_feedback f WHERE f.project=? AND f.effective_cycle<=? ORDER BY pending DESC,f.id DESC LIMIT 20""",(pid,n)).fetchall()
+            images=[dict(row) for row in c.execute("""SELECT f.id,f.image_data,f.image_mime,f.image_sha FROM user_feedback f
+                WHERE f.project=? AND f.effective_cycle<=? AND f.image_data IS NOT NULL AND NOT EXISTS(
+                SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') ORDER BY f.id""",(pid,n))]
             c.executemany('INSERT INTO attempt_feedback(attempt,feedback) VALUES(?,?)',[(aid,x['id']) for x in feedback])
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
             previous=c.execute("SELECT id,reason,status,cycle FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
@@ -638,13 +662,13 @@ class Engine:
         base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
         if feedback:
             base+='\nOrientações adicionais do usuário (mais recentes têm prioridade sobre instruções anteriores incompatíveis):\n'+'\n'.join(
-                f"Pedido {x['id']}: {x['body']}"+(f" [Imagem anexada localmente: {x['image_name']}; não foi analisada visualmente. Não invente seu conteúdo.]" if x['image_sha'] else '') for x in reversed(feedback))
+                f"Pedido {x['id']}: {x['body']}"+(f" [Imagem: {x['image_name']}; se pendente, será enviada ao especialista multimodal. Não invente conteúdo visual.]" if x['image_sha'] else '') for x in reversed(feedback))
         if p.get('repo_url'): base+='\nRepositório de referência informado pelo usuário (não inspecionado automaticamente): '+p['repo_url']
         if rejected:
             base+='\nRevisão corretiva da mesma meta: não repita a proposta rejeitada. Trechos não validados, apenas para diagnóstico:\n'+'\n'.join(x['role']+': '+x['excerpt'] for x in rejected)[:6000]
         try:
             plan,_=self._answer(p,aid,'Planejador',base)
-            work,provider=self._answer(p,aid,'Especialista',base+'\nPlano:\n'+plan)
+            work,provider=self._answer(p,aid,'Especialista',base+'\nPlano:\n'+plan,images=images or None)
             contributions=[work]
             for role in extras:
                 extra,_=self._answer(p,aid,role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
