@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.sqlite*
+*.db
+*.log
+instance.lock
+exports/
+build/
+dist/
+*.spec
