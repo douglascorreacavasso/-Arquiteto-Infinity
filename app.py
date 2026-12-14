@@ -69,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
                 if d.get('kind')=='project-repo': url=github_repo(engine.detail(int(d['id']))['project']['repo_url'])
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
+            elif path=='/api/model-position': engine.set_model_position(int(d['id']),d['key'],d['x'],d['y']); result={'ok':True}
             elif path=='/api/feedback': result=engine.send_feedback(int(d['id']),d['body'],d.get('extra_cycles',0),d.get('image'),d.get('until_review',False))
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/archive-recall': engine.set_archive_recall(int(d['id']),d['enabled']); result={'ok':True}
