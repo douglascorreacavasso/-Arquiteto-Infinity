@@ -1,5 +1,5 @@
 """Arquiteto Infinity — persistent, evidence-based conversational orchestration."""
-import base64, binascii
+import base64, binascii, math
 import os, sqlite3, json, time, threading, hashlib, urllib.request, urllib.error, urllib.parse, re, shutil, subprocess
 from pathlib import Path
 from contextlib import contextmanager
@@ -25,6 +25,7 @@ def http_error(e):
     except (ValueError,AttributeError,OSError): detail=''
     try: delay=max(0,float(e.headers.get('Retry-After','0')))
     except (ValueError,TypeError,AttributeError): delay=0
+    if not math.isfinite(delay): delay=0
     if any(x in detail for x in ('context_length_exceeded','context window','prompt is too long','input token count exceeds','maximum context length')):
         return ProviderError('Contexto excedido','context')
     if any(x in detail for x in ('insufficient_quota','credit balance is too low','billing_hard_limit','billing_not_active')):
@@ -273,6 +274,7 @@ class Providers:
             user={'role':'user','content':prompt}
             if images: user['images']=[base64.b64encode(x['image_data']).decode('ascii') for x in images]
             d=local_json(self.endpoint+'/api/chat',{'model':model,'stream':False,'messages':[{'role':'system','content':system},user]},timeout=120); out=d.get('message',{}).get('content','')
+            if d.get('done_reason')=='length': raise ProviderError('Resposta Ollama incompleta','output_limit')
         elif p=='claude':
             out=claude_response(model,self.keys[p],system,prompt,images)
         elif p=='openai':
@@ -283,6 +285,7 @@ class Providers:
             model=urllib.parse.quote(model.removeprefix('models/'),safe='')
             parts=[{'text':prompt}]+[{'inline_data':{'mime_type':x['image_mime'],'data':base64.b64encode(x['image_data']).decode('ascii')}} for x in images]
             d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); out='\n'.join(x.get('text','') for c in d.get('candidates',[]) if c.get('finishReason') in (None,'STOP') for x in c.get('content',{}).get('parts',[]) if not x.get('thought'))
+            if not out.strip() and any(c.get('finishReason')=='MAX_TOKENS' for c in d.get('candidates',[])): raise ProviderError('Resposta Gemini incompleta','output_limit')
         else: raise ProviderError('Motor desconhecido')
         if not isinstance(out,str) or not out.strip(): raise ProviderError('Resposta vazia')
         return out.strip()
