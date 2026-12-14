@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.6.0 — Entregas locais verificáveis
+- Exportação ZIP de documento HTML imprimível, evidências JSONL e manifesto SHA-256 dos arquivos.
+- Snapshot consistente, conferência da sequência, contador e hash das contribuições aceitas; não exporta ciclos rejeitados como resultados.
+- Texto escapado, versões únicas, escrita temporária e publicação por substituição atômica. Não consome chamadas adicionais.
+- Cinco novos testes (27 previstos no total). Geração DOCX/PDF nativa, imagens e síntese semântica final continuam pendentes.
+
 ## 0.5.0 — Orçamento persistente e telemetria
 - Teto acumulado de chamadas por projeto; zero desativa o teto. Reserva transacional e contador mantido por trigger SQLite.
 - Bloqueio antes de novos envios ao atingir o teto, incluindo fallback, falhas e interrupções. Ciclo incompleto não conta.
