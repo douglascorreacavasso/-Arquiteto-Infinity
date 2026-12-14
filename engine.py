@@ -58,7 +58,7 @@ def local_profile(name,metadata=None):
     low=name.lower(); family=str(details.get('family','')).lower()
     embedding=any(x in low or x in family for x in ('embed','bge','e5-','nomic-bert'))
     code=any(x in low for x in ('coder','codellama','codegemma','starcoder','deepseek-coder'))
-    vision=any(x in low for x in ('-vl','llava','vision','minicpm-v'))
+    vision=any(x in low for x in ('-vl','llava','vision','minicpm-v')) or bool(re.search(r'qwen[^:]*vl',low))
     raw=details.get('parameter_size','')
     match=re.search(r'(\d+(?:\.\d+)?)\s*[bB]\b',str(raw)) or re.search(r'(\d+(?:\.\d+)?)b(?:\b|[-:])',low)
     params=float(match[1]) if match else None
@@ -140,7 +140,7 @@ class Providers:
         t=time.monotonic()
         try:
             d=local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=120)
-            if not d.get('done') or not str(d.get('response','')).strip(): raise ProviderError('Sem resposta textual completa')
+            if not d.get('done') or not isinstance(d.get('response'),str) or not d['response'].strip(): raise ProviderError('Sem resposta textual completa')
             count=d.get('eval_count',0); duration=d.get('eval_duration',0)
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if duration>0 else None,'error':''}
         except ProviderError as e:
@@ -165,7 +165,7 @@ class Providers:
             if not out.strip(): raise ProviderError('Sem resposta textual; confira modelo, quota e configuração')
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'error':''}
         except ProviderError as e: result={'ok':False,'seconds':round(time.monotonic()-t,2),'error':str(e)}
-        # A test with an unsaved key is displayed only in the configuration form.
+        # Match the probe to the exact model and key fingerprint before showing it as current.
         self.probes[provider]=dict(result,model=model)
         self.probe_identity[provider]=(model,hashlib.sha256(key.encode()).hexdigest())
         return result
