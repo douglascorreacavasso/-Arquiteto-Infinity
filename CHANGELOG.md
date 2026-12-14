@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.4.0 — Retroalimentação corretiva
+- Retentativas automáticas opcionais (0–5 por ciclo e execução), com configuração persistente e migração aditiva.
+- Diagnóstico de rejeições com parecer e trechos anteriores, sem contaminar memória aprovada.
+- Mesmo identificador lógico de ciclo até aceitação; erros técnicos interrompem; pausa impede novas tentativas.
+- Quatro testes novos: recuperação, teto, erro de provedor e pausa concorrente. Total previsto: 18 testes com fixtures.
+
 ## 0.3.0 — Equipes configuráveis
 - Perfis básico, software, pesquisa, criação e seleção automática por palavras-chave.
 - Até oito especialistas adicionais por projeto; edição individual e execução sequencial antes do revisor.
