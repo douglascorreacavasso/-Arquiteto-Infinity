@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.8.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.9.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -47,3 +47,12 @@ O campo GitHub opcional é armazenado por projeto e incluído na auditoria/entre
 
 ## Aprendizado operacional inicial (0.8.0)
 Em um projeto pausado, marque **Otimizar modelos Ollama do planejador**. A opção fica desligada por padrão. Com pelo menos dois modelos locais selecionados, o sistema calibra até obter três amostras por modelo (janela das últimas 20 chamadas respondidas ou falhas por modelo/papel/projeto). Prioriza maior taxa de resposta e, em empate, menor latência média. A cada quinto ciclo lógico após calibração, usa a ordem rotativa anterior para explorar. Registra candidatos, política e métricas para auditoria. Não altera o revisor ou especialista, não habilita API remota, não muda o orçamento e não executa chamadas adicionais somente para aprender. Não é treinamento dos pesos do LLM nem garantia de qualidade. Desmarque para restaurar a rotação. Dados e resultados de outros projetos não são usados.
+
+## Configuração guiada de GPT e Gemini (0.9.0)
+1. Abra Motores de IA. Para OpenAI, clique em Gerar chave OpenAI (https://platform.openai.com/api-keys), entre na sua conta e crie uma chave no projeto desejado. Copie a chave diretamente para o campo Chave OpenAI. A API tem faturamento próprio, separado do ChatGPT. Modelo de referência da família GPT-6.2: `gpt-6.2-sol` (verifique disponibilidade na sua conta; não é garantia de identidade com uma conversa do ChatGPT).
+2. Para Gemini, clique em Gerar chave Gemini (https://aistudio.google.com/apikey), entre com a conta Google, crie a chave do projeto e cole no campo Chave Gemini.
+3. Clique em Consultar modelos GPT/Gemini da minha conta. O catálogo consultado preenche sugestões no campo de modelo. Escolha o identificador e clique Aplicar. Listagem autenticada não garante acesso à inferência, saldo ou compatibilidade; teste com um projeto de meta 1 e autorização remota. Não compartilhe chaves por chat ou GitHub. Chaves permanecem somente em memória da sessão. As URLs de API já estão configuradas, não precisam ser digitadas.
+4. Ollama: detecte modelos locais, selecione os desejados e aplique. Sem chave remota necessária para o servidor local.
+
+## Arquivo de conversas (0.9.0)
+Use Pesquisar arquivo de conversas para consultar mensagens históricas por agente, texto e estado, paginadas. A recuperação automática por palavras-chave é opcional, por projeto, limitada a três trechos de sessões arquivadas aceitas do mesmo agente (até mil mensagens candidatas); não é busca semântica. Não mistura projetos nem inclui rejeições na memória aprovada.
