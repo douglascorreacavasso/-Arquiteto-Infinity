@@ -691,7 +691,7 @@ class Engine:
         base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
         if feedback:
             base+='\nOrientações adicionais do usuário (mais recentes têm prioridade sobre instruções anteriores incompatíveis):\n'+'\n'.join(
-                f"Pedido {x['id']}: {x['body']}"+(f" [Imagem: {x['image_name']}; se pendente, será enviada ao especialista multimodal. Não invente conteúdo visual.]" if x['image_sha'] else '') for x in reversed(feedback))
+                f"Pedido {x['id']}: {x['body'] if x['pending'] else x['body'][:1000]}"+(f" [Imagem: {x['image_name']}; se pendente, será enviada ao especialista multimodal. Não invente conteúdo visual.]" if x['image_sha'] else '') for x in reversed(feedback))
         if p.get('repo_url'): base+='\nRepositório de referência informado pelo usuário (não inspecionado automaticamente): '+p['repo_url']
         if rejected:
             base+='\nRevisão corretiva da mesma meta: não repita a proposta rejeitada. Trechos não validados, apenas para diagnóstico:\n'+'\n'.join(x['role']+': '+x['excerpt'] for x in rejected)[:6000]
