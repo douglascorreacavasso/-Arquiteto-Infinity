@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.12.0 — Catálogo ampliado e continuidade
+- Claude API: catálogo paginado, teste, texto e imagem, integração com rede e preferências.
+- Até 32 modelos remotos por provedor; seleção múltipla GPT/Gemini/Claude.
+- Contexto excedido: nova sessão local e uma tentativa compacta; limitação/cota: suspensão do provedor e fallback autorizado; respostas truncadas não contam.
+- Cinco testes adicionais com fixtures. Uma credencial por provedor; sem rotação de contas de chat gratuitas.
+
 ## 0.11.0 — Rede viva, orientações e resultado
 - Rede dos modelos selecionados com cores por modelo, posição persistente e partículas de respostas registradas; preferência opcional por papel.
 - Chat de orientações adicionais, imagem real em adaptadores de visão, isolamento e histórico sem sobrescrever o objetivo.
