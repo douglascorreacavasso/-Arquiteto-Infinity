@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path=='/api/projects': result=engine.projects()
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
-            elif path=='/api/providers': result={p:{'model':m,'configured':engine.providers.available(p)} for p,m in engine.providers.models.items()}
+            elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.list_local()
             elif path=='/api/export': self.send(engine.export(int(q['id'][0])).encode(),'text/markdown; charset=utf-8',extra={'Content-Disposition':'attachment; filename="relatorio.md"'}); return
             else: self.send({'error':'Rota inexistente'},status=404); return
