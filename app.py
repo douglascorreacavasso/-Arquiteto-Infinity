@@ -71,6 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
+            elif path=='/api/remote-models': result=engine.providers.discover_remote(d['provider'],d.get('key',''))
             elif path=='/api/config':
                 with engine.lock:
                     if engine.active: raise ValueError('Pause todos os projetos antes de alterar motores')
