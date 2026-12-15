@@ -1332,9 +1332,14 @@ class Engine:
         with self.db() as c:
             stats={}
             for model in models:
-                rows=c.execute("SELECT status,finished-started AS seconds FROM provider_calls WHERE project=? AND provider='ollama' AND model=? AND status IN ('Respondido','Falhou') ORDER BY id DESC LIMIT 20",(p['id'],model)).fetchall()
+                rows=c.execute("SELECT pc.status,pc.finished-pc.started AS seconds FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.provider='ollama' AND pc.model=? AND pc.status IN ('Respondido','Falhou') AND a.status<>'Executando' ORDER BY pc.id DESC LIMIT 20",(p['id'],model)).fetchall()
                 good=[r['seconds'] for r in rows if r['status']=='Respondido' and r['seconds'] is not None]
                 stats[model]=(len(good),len(rows),sum(good)/len(good) if good else float('inf'))
+        # Keep deliberate round-robin when adaptive routing is off and there
+        # is no failure evidence. Do not let one role's current response
+        # immediately monopolize all remaining roles in that attempt.
+        if not p['adaptive_routing'] and not any(n>good for good,n,_ in stats.values()) and not any((self.providers.profile(m).get('benchmark') or {}).get('ok') is False for m in models):
+            return choices
         def score(m):
             good,n,latency=stats[m]
             profile=self.providers.profile(m)

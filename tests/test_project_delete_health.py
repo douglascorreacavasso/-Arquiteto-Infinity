@@ -44,6 +44,7 @@ class ProjectDeleteHealthTests(unittest.TestCase):
     def test_rank_known_good_ahead_of_failed_heavy(self):
         pid=self.e.create('Old','Goal',2)
         self.assertTrue(self.e.cycle(pid))
+        self.e.set_adaptive_routing(pid,True)
         with self.e.db() as c:
             c.execute("UPDATE provider_calls SET model='gemma3:4b' WHERE project=?",(pid,))
         real=Providers()
