@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.23.0 — Memória de compatibilidade
+- Evidências de capacidade persistentes no SQLite, isoladas por servidor/credencial e modelo; cache positivo de sete dias e bloqueio por incompatibilidade confirmada.
+- Teste Ollama no endpoint real de chat, validação de respostas remotas incompletas e detecção de mídia estruturada sem texto.
+- Revalidação antes de reservar chamadas após espera da trava de provedor; fallback e reteste explícito sem perder credenciais.
+- Sete regressões novas com fixtures, banco real e concorrência real de threads.
+
 ## 0.22.0 — Compatibilidade de modelos
 - Classifica modelos por saída textual, visão com texto, geração de mídia, embeddings, ferramentas e capacidade desconhecida.
 - Filtra catálogo, seleção em lote, rede, candidatos, preferências, preflight e reserva de chamadas. Unknown aliases exigem confirmação; OpenRouter solicita somente saída textual.
