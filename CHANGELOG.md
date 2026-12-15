@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.14.0 — Recuperação do revisor e exportação visível
+- Validação do JSON de revisão antes de aceitar a chamada, fallback e retentativa de formato limitada; não inventa aprovação.
+- Exportação atômica do relatório, mensagens persistentes de sucesso/falha, acesso às pastas e cópia da auditoria/relatório.
+- Cinco regressões adicionais, incluindo 8 ciclos aceitos de 50 e falha no 9º, preservando exportação parcial.
+
 ## 0.13.0 — Estabilidade local compartilhada
 - Trava cooperativa de geração Ollama compartilhada com o BIM desktop; prazo limitado e retenção de modelo de 2 minutos.
 - Validação de envelopes malformados de Ollama/GPT/Gemini/Claude antes do fallback; rejeita truncamento. Em timeout local ambíguo ou fila ocupada, não dispara outro modelo local no mesmo papel.
