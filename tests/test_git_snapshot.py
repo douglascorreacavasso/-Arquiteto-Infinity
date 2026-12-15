@@ -84,5 +84,8 @@ class GitSnapshotTests(unittest.TestCase):
         p=self.e.create('X','Y',1);m=self.e.import_source(p,str(self.repo),['main.py'])
         with self.e.db() as c: c.execute("UPDATE source_snapshots SET payload='{}' WHERE id=?",(m['id'],))
         self.assertFalse(self.e.cycle(p));self.assertEqual(self.fake.calls,[])
+        self.assertIn('inválida',self.e.detail(p)['source_snapshot']['error'])
+        self.assertIn('Integridade',self.e.detail(p)['attempts'][0]['reason'])
+        self.e.clear_source(p);self.assertIsNone(self.e.detail(p)['source_snapshot'])
 
 if __name__=='__main__': unittest.main()
