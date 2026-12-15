@@ -82,7 +82,11 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(result['pausing'],[ids[0]])
         self.assertEqual(self.e.queue_status()['waiting'],[])
         self.release.set(); self.wait(lambda:not self.e.active)
-        self.assertEqual(self.e.detail(ids[0])['project']['done'],1)
+        # Paused before the first generation: never count an interrupted attempt.
+        paused=self.e.detail(ids[0])
+        self.assertEqual(paused['project']['done'],0)
+        self.assertEqual(paused['project']['calls_reserved'],0)
+        self.assertEqual(paused['project']['status'],'Pausado')
         for pid in ids[2:]: self.assertEqual(self.e.detail(pid)['project']['done'],0)
         self.e.start_many([ids[0],ids[2],ids[3],ids[0]])
         self.wait(lambda:not self.e.active)
