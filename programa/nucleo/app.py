@@ -5,6 +5,7 @@ from urllib.parse import urlsplit, parse_qs
 from engine import Engine, ProviderError, github_repo
 from deliveries import create_delivery
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
+UI=BASE/'ui' if getattr(sys,'frozen',False) else BASE.parent/'interface'
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
 # Prevent simultaneous processes from recovering or writing the same database.
 lockfile=open(DATA/'instance.lock','a+b')
@@ -39,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path; q=parse_qs(urlsplit(self.path).query)
         if path in ('/','/style.css','/app.js'):
-            f={'/':'index.html','/style.css':'style.css','/app.js':'app.js'}[path]; self.send((BASE/'ui'/f).read_bytes(),{'/':'text/html; charset=utf-8','/style.css':'text/css','/app.js':'application/javascript'}[path]); return
+            f={'/':'index.html','/style.css':'style.css','/app.js':'app.js'}[path]; self.send((UI/f).read_bytes(),{'/':'text/html; charset=utf-8','/style.css':'text/css','/app.js':'application/javascript'}[path]); return
         if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
         try:
             if path=='/api/projects': result=engine.projects()
