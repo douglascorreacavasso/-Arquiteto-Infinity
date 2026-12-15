@@ -568,6 +568,11 @@ class Engine:
             c.execute("""CREATE TABLE IF NOT EXISTS goal_revisions(
                 project INTEGER NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
                 goal TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(project,revision))""")
+            if 'checkpoint_key' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
+                c.execute("ALTER TABLE attempts ADD COLUMN checkpoint_key TEXT NOT NULL DEFAULT ''")
+                c.execute("ALTER TABLE attempts ADD COLUMN checkpoint_audit TEXT NOT NULL DEFAULT ''")
+            if 'reused_from' not in {x['name'] for x in c.execute('PRAGMA table_info(messages)')}:
+                c.execute('ALTER TABLE messages ADD COLUMN reused_from INTEGER REFERENCES messages(id)')
             if 'recovery_limit' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN recovery_limit INTEGER NOT NULL DEFAULT 0 CHECK(recovery_limit BETWEEN 0 AND 3)')
             if 'retry_after' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
@@ -1323,6 +1328,29 @@ class Engine:
                 return out,provider
         wait=max(1,math.ceil(min(retry_deadlines)-time.monotonic())) if retry_deadlines else 0
         raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado','temporary_rate' if wait else '',wait)
+    def _restore_checkpoint(self,c,p,aid,previous,key,roles):
+        # Only explicit rate-limit recovery, with identical task context.
+        # A fresh reviewer is always required. No synthetic provider calls.
+        if not (p['recovery_limit'] and previous and previous['status']=='Falhou' and previous['retry_after']>0
+                and previous['cycle']==p['done']+1 and previous['checkpoint_key']==key): return {}
+        saved={}
+        for m in c.execute("SELECT * FROM messages WHERE project=? AND attempt=? ORDER BY id",(p['id'],previous['id'])).fetchall():
+            role=m['role']
+            if role not in roles or role in saved: continue
+            if role!='Planejador' and 'Planejador' not in saved: continue
+            if role not in ROLES and 'Especialista' not in saved: continue
+            if not (p['remote'] and p['parallel_experts']) and any(r not in saved for r in roles[:roles.index(role)]): continue
+            if not p['remote'] and m['provider']!='ollama': continue
+            if p['free_only'] and m['provider'] not in ('ollama','openrouter'): continue
+            origin=m['reused_from'] or m['id']
+            source=c.execute("""SELECT m.* FROM messages m JOIN provider_calls pc ON pc.message=m.id
+                WHERE m.id=? AND m.project=? AND m.reused_from IS NULL AND pc.project=m.project AND pc.attempt=m.attempt AND pc.status='Respondido'""",(origin,p['id'])).fetchone()
+            if not source or any(source[k]!=m[k] for k in ('role','provider','model','content')): continue
+            c.execute("""INSERT INTO messages(project,attempt,role,provider,model,content,created,duration,reused_from)
+                VALUES(?,?,?,?,?,?,?,0,?)""",(p['id'],aid,role,m['provider'],m['model'],m['content'],time.time(),origin))
+            saved[role]=(m['content'],m['provider'])
+        return saved
+
     def cycle(self,pid):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -1337,11 +1365,20 @@ class Engine:
                 SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') ORDER BY f.id""",(pid,n))]
             c.executemany('INSERT INTO attempt_feedback(attempt,feedback) VALUES(?,?)',[(aid,x['id']) for x in feedback])
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
-            previous=c.execute("SELECT id,reason,status,cycle,goal_revision FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
+            previous=c.execute("SELECT id,reason,status,cycle,goal_revision,retry_after,checkpoint_key,checkpoint_audit FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
+            scope={k:p[k] for k in ('id','goal','goal_revision','target','done','summary','remote','free_only','parallel_experts','archive_recall','adaptive_routing','repo_url')}
+            scope['agents']=[dict(x) for x in c.execute('SELECT role,instructions,preferred_model FROM agents WHERE project=? ORDER BY rowid',(pid,))]
+            scope['feedback']=[dict(x) for x in feedback]
+            scope['images']=[(x['id'],x['image_sha']) for x in images]
+            key=hashlib.sha256(json.dumps(scope,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+            roles=['Planejador','Especialista']+extras
+            saved=self._restore_checkpoint(c,p,aid,previous,key,roles)
+            audit=previous['checkpoint_audit'] if saved else (previous['reason'] if previous else 'nenhuma')
+            c.execute('UPDATE attempts SET checkpoint_key=?,checkpoint_audit=? WHERE id=?',(key,audit or '',aid))
             rejected=[]
             if previous and previous['status']=='Rejeitado' and previous['cycle']==n and previous['goal_revision']==p['goal_revision']:
                 rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
-        base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
+        base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {audit}'
         base+=f'\nRevisão do objetivo: {p["goal_revision"]}. O objetivo atual prevalece sobre memória de revisões antigas. Produza um avanço textual específico e verificável, não apenas uma nova lista de planos. Separe proposta de evidência real; não declare inspeção de código ou execução de testes sem evidência. Indique explicitamente bloqueios e dados faltantes.'
         if feedback:
             base+='\nOrientações adicionais do usuário (mais recentes têm prioridade sobre instruções anteriores incompatíveis):\n'+'\n'.join(
@@ -1349,23 +1386,25 @@ class Engine:
         if p.get('repo_url'): base+='\nRepositório de referência informado pelo usuário (não inspecionado automaticamente): '+p['repo_url']
         if rejected:
             base+='\nRevisão corretiva da mesma meta: não repita a proposta rejeitada. Trechos não validados, apenas para diagnóstico:\n'+'\n'.join(x['role']+': '+x['excerpt'] for x in rejected)[:6000]
+        def step(role,context,images=None):
+            return saved[role] if role in saved else self._answer(p,aid,role,context,images=images)
         try:
-            plan,_=self._answer(p,aid,'Planejador',base)
-            work,provider=self._answer(p,aid,'Especialista',base+'\nPlano:\n'+plan,images=images or None)
+            plan,_=step('Planejador',base)
+            work,provider=step('Especialista',base+'\nPlano:\n'+plan,images=images or None)
             contributions=[work]
             if p['remote'] and p['parallel_experts'] and len(extras)>1:
                 # Independent branches share the same plan and primary work. No
                 # agent claims to have seen a sibling's unfinished contribution.
                 branch=base+'\nPlano:\n'+plan+'\nContribuição principal:\n'+work+'\nAnalise sua especialidade independentemente; o revisor reunirá as contribuições.'
                 with ThreadPoolExecutor(max_workers=3) as workers:
-                    jobs=[workers.submit(self._answer,p,aid,role,branch) for role in extras]
+                    jobs=[workers.submit(step,role,branch) for role in extras if role not in saved]
                     for job in jobs: job.result()
                 # Persisted completion order is also used by the delivery/hash verifier.
                 with self.db() as c:
                     contributions=[m['content'] if m['role']=='Especialista' else m['role']+':\n'+m['content'] for m in c.execute("SELECT role,content FROM messages WHERE attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(aid,))]
             else:
                 for role in extras:
-                    extra,_=self._answer(p,aid,role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
+                    extra,_=step(role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
                     contributions.append(role+':\n'+extra)
             combined='\n\n'.join(contributions)
             review_prompt=base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined
@@ -1423,7 +1462,7 @@ class Engine:
             for a in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id',(pid,)):
                 if a['user_report']: lines += [f'## Resposta ao usuário — ciclo {a["cycle"]}',a['user_report']]
                 lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'Revisão do objetivo: {a["goal_revision"]}',f'SHA-256 da contribuição: {a["digest"] or "—"}']
-                for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}',m['content']]
+                for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}'+(f' | Reaproveitada da mensagem {m["reused_from"]}' if m['reused_from'] else ''),m['content']]
             lines += ['## Orientações adicionais do usuário']
             for f in c.execute('SELECT id,body,effective_cycle,image_name,image_sha FROM user_feedback WHERE project=? ORDER BY id',(pid,)):
                 lines.append(f"Pedido {f['id']} | a partir do ciclo {f['effective_cycle']} | {f['body']} | imagem {f['image_name']} | SHA-256 {f['image_sha']}")
