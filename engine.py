@@ -738,6 +738,15 @@ class Engine:
                 'files':[{k:v for k,v in f.items() if k!='text'} for f in data['files']],
                 'remote_share':bool(row['remote_share']),'created':row['created']}
 
+    def _active_source_status(self,c,p):
+        if p['source_snapshot_id'] is None: return None
+        try:
+            meta=self._snapshot_metadata(c.execute('SELECT * FROM source_snapshots WHERE id=? AND project=?',(p['source_snapshot_id'],p['id'])).fetchone())
+            if not meta: raise ValueError('Captura ausente')
+            return meta
+        except (ValueError,TypeError,KeyError):
+            return {'id':p['source_snapshot_id'],'error':'Captura Git inválida; desative ou importe novamente'}
+
     def import_source(self,pid,folder,paths,remote_share=False):
         if type(remote_share) is not bool: raise ValueError('Consentimento inválido')
         with self.lock,self.db() as c:
@@ -846,7 +855,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'source_snapshot':self._snapshot_metadata(c.execute('SELECT * FROM source_snapshots WHERE id=? AND project=?',(p['source_snapshot_id'],pid)).fetchone()),'goal_revisions':[dict(x) for x in c.execute('SELECT revision,goal,created FROM goal_revisions WHERE project=? ORDER BY revision DESC LIMIT 20',(pid,))],'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'model_layout':{x['model_key']:[x['x'],x['y']] for x in c.execute('SELECT model_key,x,y FROM model_layout WHERE project=?',(pid,))}, 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
+            return {'project':dict(p),'source_snapshot':self._active_source_status(c,p),'goal_revisions':[dict(x) for x in c.execute('SELECT revision,goal,created FROM goal_revisions WHERE project=? ORDER BY revision DESC LIMIT 20',(pid,))],'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'model_layout':{x['model_key']:[x['x'],x['y']] for x in c.execute('SELECT model_key,x,y FROM model_layout WHERE project=?',(pid,))}, 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') AS included
                 FROM user_feedback f WHERE f.project=? ORDER BY f.id DESC LIMIT 100""",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
@@ -1445,17 +1454,19 @@ class Engine:
             c.execute('BEGIN IMMEDIATE')
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()); n=p['done']+1
             if n>p['target']: return False
-            source=None
+            source=None; source_error=''
             if p['source_snapshot_id'] is not None:
                 row=c.execute('SELECT * FROM source_snapshots WHERE id=? AND project=?',(p['source_snapshot_id'],pid)).fetchone()
                 if not row or (p['remote'] and not row['remote_share']):
-                    c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
-                    return False
-                try: source=self._snapshot_metadata(row); source['data']=json.loads(row['payload'])
-                except (ValueError,TypeError,KeyError):
-                    c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
-                    return False
+                    source_error='Captura Git ausente ou sem autorização remota'
+                else:
+                    try: source=self._snapshot_metadata(row); source['data']=json.loads(row['payload'])
+                    except (ValueError,TypeError,KeyError): source_error='Integridade da captura Git inválida'
             aid=c.execute("INSERT INTO attempts(project,cycle,status,started,goal_revision,source_snapshot_id) VALUES(?,?,'Executando',?,?,?)",(pid,n,time.time(),p['goal_revision'],p['source_snapshot_id'])).lastrowid
+            if source_error:
+                c.execute("UPDATE attempts SET status='Falhou',finished=?,reason=? WHERE id=?",(time.time(),source_error,aid))
+                c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
+                return False
             feedback=c.execute("""SELECT f.id,f.body,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 CASE WHEN (f.max_cycle>=? AND f.resolved_cycle=0) OR NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') THEN 1 ELSE 0 END AS pending
                 FROM user_feedback f WHERE f.project=? AND f.effective_cycle<=? ORDER BY pending DESC,f.id DESC LIMIT 20""",(n,pid,n)).fetchall()
