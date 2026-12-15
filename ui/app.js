@@ -18,8 +18,8 @@ function renderActivity(d){
  button.append(el('span','',state),el('span','',x?x.provider+' / '+x.model:'Modelo atribuído pelo núcleo'));
  if(current&&x.error)button.append(el('span','',x.error));button.onclick=()=>editAgent(a.role);root.append(button)
  }
- const active=(d.agent_activity||[]).find(x=>x.status==='Executando');
- $('conversationStatus').textContent=active?active.role+' → '+active.model+' · aguardando resposta há '+Math.max(0,Math.floor(now-active.started))+' s. O texto aparece quando a chamada termina.':d.messages.length?'Respostas recebidas. Você pode selecionar ou copiar qualquer mensagem.':'Aguardando a primeira resposta.';
+ const active=(d.agent_activity||[]).filter(x=>x.status==='Executando');
+ $('conversationStatus').textContent=active.length?active.length+' em execução: '+active.map(x=>x.role+' → '+x.model+' ('+Math.max(0,Math.floor(now-x.started))+' s)').join(' · ')+'. O texto aparece quando cada chamada termina.':d.messages.length?'Respostas recebidas. Você pode selecionar ou copiar qualquer mensagem.':'Aguardando a primeira resposta.';
 }
 const svgNS='http://www.w3.org/2000/svg';
 function svgEl(tag,attrs={},value){const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(value!==undefined)e.textContent=value;return e}
