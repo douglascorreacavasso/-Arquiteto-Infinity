@@ -14,6 +14,31 @@ TEAM_PRESETS={
     'basico':{}
 }
 MAX_EXTRA_AGENTS=8
+GATEWAYS={
+    'groq':('https://api.groq.com/openai/v1','GROQ_API_KEY'),
+    'openrouter':('https://openrouter.ai/api/v1','OPENROUTER_API_KEY'),
+    'kilo':('https://ai-gateway.kilo.ai/api/v1','KILO_API_KEY'),
+    'requesty':('https://router.requesty.ai/v1','REQUESTY_API_KEY'),
+    'zai':('https://api.z.ai/api/paas/v4','ZAI_API_KEY'),
+}
+def gateway_model_allowed(provider,model):
+    # OpenRouter is explicitly free-route-only in this version.
+    return provider!='openrouter' or model=='openrouter/free' or model.endswith(':free')
+
+def gateway_response(provider,model,key,system,prompt,max_tokens=4096):
+    if not gateway_model_allowed(provider,model): raise ProviderError('OpenRouter: selecione exclusivamente um modelo :free ou openrouter/free','configuration')
+    url=GATEWAYS[provider][0]+'/chat/completions'
+    payload={'model':model,'messages':[{'role':'system','content':system},{'role':'user','content':prompt}],'stream':False,'max_tokens':max_tokens}
+    if provider=='openrouter':
+        payload['provider']={'allow_fallbacks':False,'max_price':{'prompt':0,'completion':0}}
+    d=response_object(request_json(url,payload,{'Authorization':'Bearer '+key}))
+    if d.get('error'): raise ProviderError('Gateway devolveu erro de geração','malformed')
+    choices=response_items(d,'choices')
+    if not choices: raise ProviderError('Gateway não retornou resposta')
+    c=choices[0]
+    if c.get('finish_reason')!='stop': raise ProviderError('Resposta do gateway incompleta ou sem finalização textual','output_limit')
+    return response_text([response_object(c.get('message')).get('content','')])
+
 class ProviderError(Exception):
     def __init__(self,message,kind='',retry_after=0):
         super().__init__(message); self.kind=kind; self.retry_after=retry_after
@@ -146,6 +171,8 @@ class Providers:
     def __init__(self):
         self.keys={'openai':os.getenv('OPENAI_API_KEY',''),'gemini':os.getenv('GEMINI_API_KEY','') or os.getenv('GOOGLE_API_KEY',''),'claude':os.getenv('ANTHROPIC_API_KEY','')}
         self.models={'openai':os.getenv('INFINITY_GPT_MODEL',''),'gemini':os.getenv('INFINITY_GEMINI_MODEL',''),'ollama':os.getenv('INFINITY_OLLAMA_MODEL',''),'claude':os.getenv('INFINITY_CLAUDE_MODEL','')}
+        for p,(_,env) in GATEWAYS.items():
+            self.keys[p]=os.getenv(env,''); self.models[p]=''
         self.remote_models={p:model_names([self.models[p]]) for p in self.keys}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
@@ -178,10 +205,15 @@ class Providers:
     def list_local(self): return self.discover_local()['models']
     def discover_remote(self,provider,key=''):
         # Explicit user action; never include credentials in URLs, logs, or responses.
-        if provider not in ('openai','gemini','claude') or not isinstance(key,str) or len(key)>4096:
+        if provider not in self.keys or not isinstance(key,str) or len(key)>4096:
             raise ValueError('Provedor ou chave inválida')
         key=key.strip() or self.keys.get(provider,'')
         if not key: raise ValueError('Cole a chave da API deste provedor antes de consultar')
+        if provider in GATEWAYS:
+            if provider=='zai': return {'models':[],'note':'Informe manualmente o identificador da documentação Z.AI; catálogo não presumido.'}
+            data=response_object(request_json(GATEWAYS[provider][0]+'/models',headers={'Authorization':'Bearer '+key}))
+            names=model_names([x.get('id') for x in response_items(data,'data')])
+            return {'models':sorted([n for n in names if gateway_model_allowed(provider,n)],key=str.casefold),'note':'Catálogo não comprova gratuidade, saldo ou compatibilidade. OpenRouter limitado às rotas gratuitas.'}
         if provider=='claude':
             names=[]; cursor=''
             for _ in range(20):
@@ -237,14 +269,16 @@ class Providers:
         self.benchmarks[(endpoint,name)]=result
         return result
     def test_remote(self,provider,model,key=''):
-        if provider not in ('openai','gemini','claude') or not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',model):
+        if provider not in self.keys or not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',model):
             raise ValueError('Informe o identificador técnico do modelo, sem espaços')
         if not isinstance(key,str) or len(key)>4096: raise ValueError('Chave inválida')
         key=key.strip() or self.keys.get(provider,'')
         if not key: raise ValueError('Cole a chave de API primeiro')
         t=time.monotonic()
         try:
-            if provider=='claude':
+            if provider in GATEWAYS:
+                out=gateway_response(provider,model,key,'Responda brevemente.','Responda apenas OK.',128)
+            elif provider=='claude':
                 out=claude_response(model,key,'Responda brevemente.','Responda apenas OK.',max_tokens=128)
             elif provider=='openai':
                 d=request_json('https://api.openai.com/v1/responses',{'model':model,'input':'Responda apenas OK.','max_output_tokens':128,'store':False},{'Authorization':'Bearer '+key})
@@ -301,6 +335,8 @@ class Providers:
                 value=str(data['models'][p]).strip()
                 remote[p]=[value] if value else []
             models[p]=remote[p][0] if remote[p] else ''
+        for p,values in remote.items():
+            if any(not gateway_model_allowed(p,v) for v in values): raise ValueError('OpenRouter: use apenas IDs :free ou openrouter/free')
         models['ollama']=pool[0] if pool else ''
         for p in self.keys:
             if models[p] and not re.fullmatch(r'[A-Za-z0-9_./:-]{1,150}',models[p]): raise ValueError('Identificador de modelo '+p+' inválido: use o nome técnico sem espaços, não o nome da chave')
@@ -316,7 +352,7 @@ class Providers:
     def restore_preferences(self,data):
         if not isinstance(data,dict) or set(data)!={'endpoint','local_models','remote_models','auto_local'}:
             raise ValueError('Preferências inválidas')
-        if type(data['auto_local']) is not bool or not isinstance(data['remote_models'],dict) or set(data['remote_models'])!=set(self.keys):
+        if type(data['auto_local']) is not bool or not isinstance(data['remote_models'],dict) or not set(data['remote_models']).issubset(self.keys):
             raise ValueError('Preferências inválidas')
         self.configure(data)
     def available(self,p): return bool(self.models.get(p) and (p=='ollama' or self.keys.get(p)))
@@ -328,6 +364,9 @@ class Providers:
             user={'role':'user','content':prompt}
             if images: user['images']=[base64.b64encode(x['image_data']).decode('ascii') for x in images]
             d=guarded_local_chat(self.endpoint,{'model':model,'stream':False,'keep_alive':'2m','messages':[{'role':'system','content':system},user]},timeout=120); out=ollama_text(d)
+        elif p in GATEWAYS:
+            if images: raise ProviderError('Adaptador de gateway ainda não suporta imagem')
+            out=gateway_response(p,model,self.keys[p],system,prompt)
         elif p=='claude':
             out=claude_response(model,self.keys[p],system,prompt,images)
         elif p=='openai':
@@ -458,7 +497,7 @@ class Engine:
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
     def set_model_position(self,pid,key,x,y):
-        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude)\|[A-Za-z0-9_./:-]{1,150}',key):
+        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai)\|[A-Za-z0-9_./:-]{1,150}',key):
             raise ValueError('Modelo inválido')
         if type(x) not in (int,float) or type(y) not in (int,float) or not 48<=x<=552 or not 22<=y<=326:
             raise ValueError('Posição inválida')
@@ -539,7 +578,7 @@ class Engine:
         with self.lock,self.db() as c:
             if pid in self.active: raise ValueError('Pause antes de editar')
             if preferred is not None:
-                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
+                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
                     raise ValueError('Preferência de modelo inválida')
                 if not c.execute('UPDATE agents SET instructions=?,preferred_model=? WHERE project=? AND role=?',(instructions,preferred,pid,role)).rowcount: raise ValueError('Agente inexistente')
             elif not c.execute('UPDATE agents SET instructions=? WHERE project=? AND role=?',(instructions,pid,role)).rowcount: raise ValueError('Agente inexistente')
@@ -770,6 +809,10 @@ class Engine:
     def _answer(self,p,aid,role,context,used=None,images=None):
         # Different provider for review where configured; local-only never transmits externally.
         order={'Planejador':['ollama','openai','gemini','claude'],'Especialista':['openai','claude','gemini','ollama'],'Revisor':['gemini','claude','openai','ollama']}.get(role,['openai','claude','gemini','ollama'])
+        # Rotate the added providers by accepted cycle; preserve local-first planning and legacy routes.
+        added=list(GATEWAYS); offset=p['done']%len(added); added=added[offset:]+added[:offset]
+        if role=='Planejador': order=order[:1]+added+order[1:]
+        else: order=added+order
         if used: order=sorted(order,key=lambda x:x==used)
         if not p['remote']: order=['ollama']
         with self.db() as c: agent=c.execute('SELECT instructions,preferred_model FROM agents WHERE project=? AND role=?',(p['id'],role)).fetchone()
@@ -788,9 +831,9 @@ class Engine:
         if images:
             if not hasattr(self.providers,'call_image_model'): raise ProviderError('Nenhum adaptador de imagem disponível')
             # Prefer known vision-capable local models; remote candidates remain subject to project consent.
-            choices=[(provider,model) for provider,model in choices if provider!='ollama' or
+            choices=[(provider,model) for provider,model in choices if provider not in GATEWAYS and (provider!='ollama' or
                 (hasattr(self.providers,'profile') and (self.providers.profile(model)['vision'] or
-                (model.lower().startswith('gemma3:') and not model.lower().startswith('gemma3:1b'))))]
+                (model.lower().startswith('gemma3:') and not model.lower().startswith('gemma3:1b')))))]
             if not choices: raise ProviderError('Selecione um modelo com visão ou autorize um provedor multimodal; a imagem não foi analisada')
             image_note='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
             context+=image_note; base_context+=image_note
