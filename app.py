@@ -48,6 +48,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/feedback-image':
                 mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
+            elif path=='/api/preflight': result=engine.preflight(int(q['id'][0]))
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])

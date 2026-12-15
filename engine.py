@@ -795,6 +795,40 @@ class Engine:
             raise ValueError('Selecione de 1 a 500 projetos')
         with self.lock: return self._start_many_locked(list(dict.fromkeys(ids)))
 
+    def preflight(self,pid):
+        """Read-only estimate from current local state, not a live inference test."""
+        with self.lock,self.db() as c:
+            p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            roles=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,))]
+            remaining=max(0,p['target']-p['done'])
+            minimum=len(roles)
+            balance=max(0,p['call_limit']-p['calls_reserved']) if p['call_limit'] else None
+            eligible=[]; excluded=[]; now=time.monotonic()
+            for provider in self.providers.models:
+                reason=''
+                if provider!='ollama' and not p['remote']: reason='Acesso remoto não autorizado'
+                elif p['free_only'] and provider not in ('ollama','openrouter'): reason='Modo gratuito conservador'
+                elif not self.providers.available(provider): reason='Modelo ou credencial ausente'
+                elif provider in self.auth_blocked: reason='Credencial suspensa'
+                elif self.cooldowns.get(provider,0)>now: reason='Provedor em espera'
+                if reason:
+                    excluded.append({'provider':provider,'reason':reason}); continue
+                candidates=self.providers.candidates(provider,'Planejador',p['done']) if hasattr(self.providers,'candidates') else [self.providers.models[provider]]
+                for model in candidates:
+                    if p['free_only'] and provider=='openrouter' and not gateway_model_allowed(provider,model):
+                        excluded.append({'provider':provider,'model':model,'reason':'Fora da rota gratuita'})
+                    elif self.model_cooldowns.get((provider,model),0)>now:
+                        excluded.append({'provider':provider,'model':model,'reason':'Modelo em espera'})
+                    else: eligible.append({'provider':provider,'model':model})
+            warnings=[]
+            if not eligible: warnings.append('Nenhum candidato atualmente elegível; revise os motores.')
+            if balance is not None and balance<minimum: warnings.append('Saldo de chamadas inferior ao mínimo de um ciclo completo.')
+            elif balance is not None and balance<minimum*remaining: warnings.append('Saldo de chamadas insuficiente para a meta restante, mesmo sem falhas.')
+            if self.testing: warnings.append('Há diagnóstico de motor em andamento.')
+            if not remaining: warnings.append('Meta atual atingida.')
+            if pid in self.active: warnings.append('Projeto já ativo.')
+            return {'project':pid,'remaining_cycles':remaining,'agents':minimum,'minimum_next_cycle':minimum if remaining else 0,'minimum_remaining_calls':minimum*remaining,'remaining_calls':balance,'eligible':eligible,'excluded':excluded,'warnings':warnings,'note':'Estimativa mínima de chamadas, não custo financeiro, disponibilidade real ou garantia de conclusão. Falhas e retentativas aumentam o consumo.'}
     def start(self,pid):
         with self.lock:
             result=self._start_many_locked([pid])
@@ -1057,7 +1091,9 @@ class Engine:
                 t=time.monotonic()
                 with self.db() as c:
                     c.execute('BEGIN IMMEDIATE')
-                    budget=c.execute('SELECT call_limit,calls_reserved FROM projects WHERE id=?',(p['id'],)).fetchone()
+                    budget=c.execute('SELECT call_limit,calls_reserved,status FROM projects WHERE id=?',(p['id'],)).fetchone()
+                    if self.closed or budget['status']=='Pausando':
+                        raise ProviderError('Pausa solicitada antes de nova chamada','paused')
                     if budget['call_limit'] and budget['calls_reserved']>=budget['call_limit']:
                         raise ProviderError('Limite de chamadas atingido; ajuste o orçamento para retomar')
                     call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
@@ -1170,7 +1206,9 @@ class Engine:
         except Exception as e:
             reason=str(e) if isinstance(e,ProviderError) else 'Resposta de revisão inválida ou erro interno: '+type(e).__name__
             with self.db() as c:
-                c.execute("UPDATE attempts SET status='Falhou',finished=?,reason=? WHERE id=?",(time.time(),reason,aid)); c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' THEN status ELSE 'Bloqueado' END WHERE id=?",(pid,))
+                paused=getattr(e,'kind','')=='paused'
+                c.execute("UPDATE attempts SET status=?,finished=?,reason=? WHERE id=?",('Interrompido' if paused else 'Falhou',time.time(),reason,aid))
+                c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' OR ? THEN 'Pausando' ELSE 'Bloqueado' END WHERE id=?",(int(paused),pid))
             return False
     def export(self,pid):
         with self.db() as c:
