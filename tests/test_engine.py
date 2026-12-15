@@ -494,4 +494,40 @@ class Test(unittest.TestCase):
         p.configure({'models':{'claude':'claude-test'},'keys':{'claude':'fixture'}})
         with patch('engine.request_json',return_value={'content':[{'type':'text','text':'partial'}],'stop_reason':'max_tokens'}):
             with self.assertRaises(ProviderError): p.call_model('claude','claude-test','system','prompt')
+    def test_provider_malformed_envelopes_are_recoverable(self):
+        from unittest.mock import patch
+        from engine import Providers, ProviderError
+        p=Providers()
+        p.configure({'local_models':['local'],'models':{'openai':'gpt-test','gemini':'gemini-test','claude':'claude-test'},'keys':{'openai':'fixture','gemini':'fixture','claude':'fixture'}})
+        for provider,payload in [('ollama',None),('ollama',{'message':[]}),('ollama',{'message':{'content':'partial'},'done':False}),('openai',{'output':[None]}),('gemini',{'candidates':[{'content':[] }]}),('claude',{'content':[{'type':'text','text':123}]})]:
+            with self.subTest(provider=provider,payload=payload),patch('engine.local_json',return_value=payload),patch('engine.request_json',return_value=payload):
+                with self.assertRaises(ProviderError): p.call_model(provider,p.models[provider],'system','prompt')
+    def test_fallback_after_malformed_local_response(self):
+        from engine import ollama_text
+        p=self.make(target=1); original=self.fake.call
+        self.fake.candidates=lambda provider,role,cycle:['bad','good']
+        def call_model(provider,model,system,prompt):
+            if model=='bad': return ollama_text({'message':[]})
+            return original(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(self.e.detail(p)['call_counts'],{'Falhou':3,'Respondido':3})
+    def test_uncertain_local_timeout_does_not_try_more_local_models(self):
+        p=self.make(target=1)
+        self.fake.candidates=lambda provider,role,cycle:['first','second']
+        attempted=[]
+        def call_model(provider,model,system,prompt):
+            attempted.append(model)
+            raise ProviderError('Tempo de espera esgotado','uncertain')
+        self.fake.call_model=call_model
+        self.assertFalse(self.e.cycle(p))
+        self.assertEqual(attempted,['first'])
+        self.assertEqual(self.e.detail(p)['project']['done'],0)
+    def test_local_generation_requests_short_keep_alive(self):
+        from unittest.mock import patch
+        from engine import Providers
+        p=Providers();p.configure({'local_models':['local']})
+        with patch('engine.local_json',return_value={'message':{'content':'OK'},'done':True}) as req:
+            self.assertEqual(p.call_model('ollama','local','system','prompt'),'OK')
+            self.assertEqual(req.call_args.args[1]['keep_alive'],'2m')
 if __name__=='__main__': unittest.main()
