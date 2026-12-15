@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.22.0 — Compatibilidade de modelos
+- Classifica modelos por saída textual, visão com texto, geração de mídia, embeddings, ferramentas e capacidade desconhecida.
+- Filtra catálogo, seleção em lote, rede, candidatos, preferências, preflight e reserva de chamadas. Unknown aliases exigem confirmação; OpenRouter solicita somente saída textual.
+- Seis testes específicos com catálogos mistos e chamadas simuladas, incluindo zero reservas para modelos incompatíveis. Fixtures antigas receberam capacidades explícitas; teste da fila acompanha pausa antes de nova chamada.
+
 ## 0.21.0 — Fila justa de projetos
 - Escalonador por tentativa, até dois projetos ativos simultaneamente, prioridade persistente e envelhecimento por alocações para evitar inanição.
 - Pesquisa, posições de fila, central de seleção e início/pausa em lote; preserva limites e permissões de cada projeto.
