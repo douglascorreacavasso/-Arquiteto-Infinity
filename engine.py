@@ -33,6 +33,19 @@ def http_error(e):
         return ProviderError('Cota ou créditos esgotados','quota',max(3600,delay))
     return ProviderError(f'HTTP {e.code}','rate' if e.code==429 else '',delay)
 
+def parse_review(text):
+    # A single complete object is required. Accept a fenced JSON object, never
+    # infer an approval from prose, a partial object, or a string "true".
+    if not isinstance(text,str): raise ProviderError('Parecer sem texto válido','review_format')
+    clean=text.strip()
+    match=re.fullmatch(r'```(?:json)?\s*([\s\S]*?)\s*```',clean,flags=re.I)
+    if match: clean=match.group(1)
+    try: verdict=json.loads(clean)
+    except (ValueError,RecursionError): raise ProviderError('Parecer inválido: JSON incompleto ou malformado','review_format') from None
+    if not isinstance(verdict,dict) or type(verdict.get('accepted')) is not bool or any(not isinstance(verdict.get(k),str) or not verdict[k].strip() for k in ('reason','next','summary')):
+        raise ProviderError('Parecer inválido: faltam campos obrigatórios ou tipos corretos','review_format')
+    return verdict
+
 def response_object(data):
     if not isinstance(data,dict): raise ProviderError('Resposta do motor em formato inválido','malformed')
     return data
@@ -740,7 +753,7 @@ class Engine:
             if not choices: raise ProviderError('Selecione um modelo com visão ou autorize um provedor multimodal; a imagem não foi analisada')
             image_note='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
             context+=image_note; base_context+=image_note
-        renewed=False; skip_local=False
+        renewed=False; skip_local=False; review_retried=False
         for index,(provider,model) in enumerate(choices):
             if provider=='ollama' and skip_local: continue
             with self.lock:
@@ -756,6 +769,7 @@ class Engine:
                 call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
             try:
                 out=self.providers.call_image_model(provider,model,system,context,images) if images else self.providers.call_model(provider,model,system,context) if hasattr(self.providers,'call_model') else self.providers.call(provider,system,context)
+                if role=='Revisor': parse_review(out)
             except Exception as e:
                 error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
                 kind=getattr(e,'kind','')
@@ -764,6 +778,11 @@ class Engine:
                 with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
                 if not isinstance(e,ProviderError): raise
                 if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
+                if kind=='review_format' and not review_retried:
+                    review_retried=True
+                    context=base_context+'\nCorreção de formato: devolva um único objeto JSON válido, sem texto fora dele, com accepted booleano e reason, next, summary como textos não vazios. Não aprove automaticamente.'
+                    # Try an independent eligible reviewer first; if no alternative works, retry this one once.
+                    choices.append((provider,model))
                 if kind=='context' and not renewed:
                     with self.db() as c:
                         c.execute('UPDATE agent_sessions SET closed=? WHERE id=?',(time.time(),sid))
@@ -813,8 +832,7 @@ class Engine:
                 unresolved=[x['id'] for x in feedback if x['max_cycle'] and not x['resolved_cycle']]
                 review_prompt+='\nInclua no JSON user_report (texto destinado ao usuário, resultados, ressalvas e pendências, sem inventar execução externa). Para os pedidos de revisão automática '+json.dumps(unresolved)+', inclua resolved_feedback (lista de IDs) somente se a contribuição demonstra que o pedido foi atendido no escopo textual. Não declare correção externa sem evidência.'
             review,_=self._answer(p,aid,'Revisor',review_prompt,provider)
-            clean=re.sub(r'^```(?:json)?\s*|\s*```$','',review.strip()); verdict=json.loads(clean)
-            if not isinstance(verdict,dict) or type(verdict.get('accepted')) is not bool or any(not isinstance(verdict.get(k),str) or not verdict[k].strip() for k in ('reason','next','summary')): raise ValueError('Parecer incompleto')
+            verdict=parse_review(review)
             digest=hashlib.sha256(combined.encode()).hexdigest()
             with self.db() as c:
                 duplicate=c.execute("SELECT 1 FROM attempts WHERE project=? AND status='Validado' AND digest=?",(pid,digest)).fetchone()
