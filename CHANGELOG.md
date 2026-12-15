@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.16.0 — Catálogo local verificável
+- Corrige teste de modelos encontrados apenas pela CLI; substitui cache por servidor e identifica origem de cada entrada.
+- Pesquisa, filtros, contagem de itens visíveis e diagnóstico de catálogo vazio/indisponível; descarta respostas de testes de um diálogo/servidor anterior.
+- Teste HTTP em servidor local real simulado e regressões de catálogo, benchmark e metadados.
+
 ## 0.15.0 — Preferências e descoberta consistente
 - Persistência opcional de modelos/endereço sem credenciais, remoção explícita e migração do banco.
 - Invalidação do catálogo ao trocar servidor, contagem de seleção, limpeza de senhas do diálogo e escolha remota sem identificadores presumidos.

@@ -155,7 +155,7 @@ def model_names(values):
     return list(dict.fromkeys(s.strip() for s in values if isinstance(s,str) and 0<len(s.strip())<=150 and not any(ord(c)<32 for c in s)))
 
 def local_profile(name,metadata=None):
-    metadata=metadata or {}; details=metadata.get('details') or {}
+    metadata=metadata if isinstance(metadata,dict) else {}; details=metadata.get('details'); details=details if isinstance(details,dict) else {}
     low=name.lower(); family=str(details.get('family','')).lower()
     embedding=any(x in low or x in family for x in ('embed','bge','e5-','nomic-bert'))
     code=any(x in low for x in ('coder','codellama','codegemma','starcoder','deepseek-coder'))
@@ -181,13 +181,14 @@ class Providers:
         self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
     def discover_local(self,endpoint=None):
         endpoint=local_endpoint(endpoint or self.endpoint)
-        found=[]; sources={}; diagnostics=[]
+        found=[]; sources={}; diagnostics=[]; metadata={}; origins={}
         try:
             data=local_json(endpoint+'/api/tags')
             if not isinstance(data,dict) or not isinstance(data.get('models'),list): raise ProviderError('Catálogo inválido')
             names=model_names([x.get('name') or x.get('model') for x in data['models'] if isinstance(x,dict)])
             found.extend(names); sources['api']=len(names)
-            self.catalog[endpoint]={x.get('name') or x.get('model'):x for x in data['models'] if isinstance(x,dict) and isinstance(x.get('name') or x.get('model'),str)}
+            metadata={(x.get('name') or x.get('model')).strip():x for x in data['models'] if isinstance(x,dict) and isinstance(x.get('name') or x.get('model'),str) and (x.get('name') or x.get('model')).strip() in names}
+            for name in names: origins.setdefault(name,[]).append('api')
         except ProviderError as e: diagnostics.append('API /api/tags: '+str(e))
         exe=shutil.which('ollama')
         if not exe and os.name=='nt':
@@ -200,10 +201,17 @@ class Providers:
                 else:
                     names=model_names([line.split()[0] for line in r.stdout.splitlines()[1:] if line.strip()])
                     found.extend(names); sources['cli']=len(names)
+                    for name in names: origins.setdefault(name,[]).append('cli')
             except (OSError,subprocess.TimeoutExpired): diagnostics.append('CLI ollama list: indisponível ou tempo excedido')
         else: diagnostics.append('Executável ollama não encontrado no PATH ou instalação padrão')
         names=sorted(model_names(found),key=str.casefold)
-        return {'models':names,'profiles':[self.profile(n,endpoint) for n in names],'endpoint':endpoint,'sources':sources,'diagnostics':diagnostics}
+        # Replace the endpoint snapshot, even when both discovery methods fail.
+        # CLI-only entries must also be admitted for explicit benchmarks.
+        self.catalog[endpoint]={n:metadata.get(n,{}) for n in names}
+        selected=list(self.local_models) if endpoint==self.endpoint else []
+        confirmed=set(names)
+        state='ready' if names else 'empty' if sources else 'unavailable'
+        return {'models':names,'profiles':[{**self.profile(n,endpoint),'sources':origins[n]} for n in names],'endpoint':endpoint,'sources':sources,'diagnostics':diagnostics,'state':state,'selected_missing':[n for n in selected if n not in confirmed]}
     def list_local(self): return self.discover_local()['models']
     def discover_remote(self,provider,key=''):
         # Explicit user action; never include credentials in URLs, logs, or responses.
@@ -264,8 +272,10 @@ class Providers:
             with generation_slot(30) as waited:
                 d=response_object(local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=max(1,120-waited)))
             if not d.get('done') or not isinstance(d.get('response'),str) or not d['response'].strip(): raise ProviderError('Sem resposta textual completa')
+            if d.get('done_reason')=='length': raise ProviderError('Resposta de teste truncada','output_limit')
             count=d.get('eval_count',0); duration=d.get('eval_duration',0)
-            result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if duration>0 else None,'error':''}
+            valid=type(count) is int and 0<=count<=1000000 and type(duration) is int and duration>0
+            result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if valid else None,'error':''}
         except (ProviderError,OllamaBusy) as e:
             result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
         self.benchmarks[(endpoint,name)]=result

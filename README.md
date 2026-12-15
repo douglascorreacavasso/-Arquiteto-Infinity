@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.15.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.16.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -84,3 +84,6 @@ O parecer é validado antes de marcar a chamada como respondida. JSON inválido 
 
 ## Preferências locais dos motores (0.15.0)
 Em Motores de IA, marque Lembrar seleção e endereço dos motores neste computador e aplique. Somente endereço Ollama, identificadores selecionados e roteamento automático são salvos no SQLite local. Chaves continuam em memória ou variáveis de ambiente; não são gravadas, e campos de senha são limpos ao fechar o diálogo. Desmarcar e aplicar remove a configuração persistida. Alterar o endereço invalida o catálogo visível anterior; modelos selecionados precisam de nova conferência. O catálogo remoto não escolhe automaticamente um modelo dentre várias opções.
+
+## Catálogo local verificável (0.16.0)
+Modelos encontrados pela CLI também podem ser testados antes de aplicar. Cada modelo indica a fonte de descoberta (API/CLI); a lista distingue catálogo vazio de conexão indisponível e seleções não confirmadas. Pesquisa e filtros não alteram a seleção. Resultados de testes antigos são descartados na interface se o diálogo ou servidor mudar. A métrica tokens/s é exibida somente com contadores válidos. Um catálogo não comprova que um modelo esteja apto à inferência.
