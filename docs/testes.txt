@@ -1,3 +1,37 @@
+15/12/2026 — Auditoria de sincronização do instalador oficial V0.28.0.
+
+Fonte compilada: bd83199ec8d6d2297506aa6caf45878f36dfa39c
+Publicação do EXE: 656dc3aac25f483138ff6563ad426d477effecc9
+Árvore auditada: 04287de1de11589f972a4e118de1426644d6043c
+Instalador: ArquitetoInfinity-Setup.exe (16.056.484 bytes; blob Git e6be834431943b7bfe7e9ad51dc2408a0e6722e9).
+SHA-256 registrado no log de build e no manifesto: 72f89cfa715fddfd638ad8fd9022c060f3b62f12ff471c5e4db8cc5be7f9dae1
+
+Inventário Git recursivo, não truncado: 49 arquivos na árvore auditada; 46 blobs idênticos à fonte compilada. As três diferenças são o EXE publicado, seu manifesto SHA-256 e a nova documentação de arquitetura de referência. Nenhum arquivo removido. Todos os módulos Python, a interface UI, a versão, dependências, empacotamento, testes e scripts de execução são idênticos à fonte do build. A arquitetura de referência contém propostas futuras, não funcionalidades já incorporadas ao EXE.
+Comparação: https://github.com/douglascorreacavasso/-Arquiteto-Infinity/compare/bd83199ec8d6d2297506aa6caf45878f36dfa39c...04287de1de11589f972a4e118de1426644d6043c
+
+CI de instalação Windows (fonte bd83199e):
+https://github.com/douglascorreacavasso/-Arquiteto-Infinity/actions/runs/49619153967
+- 152 testes de regressão aprovados (270,774 s).
+- Preparação Inno Setup, compilação PyInstaller, instalação silenciosa, autoteste do EXE, reinstalação e desinstalação aprovadas.
+- Banco, marcador de dados, modelos e credenciais DPAPI fictícias preservados.
+- Publicação do instalador e manifesto aprovada. O workflow verificou HEAD antes de publicar.
+
+CI do núcleo na árvore auditada 04287de:
+https://github.com/douglascorreacavasso/-Arquiteto-Infinity/actions/runs/49627384996
+- Windows: 152 testes aprovados (231,764 s).
+- Ubuntu: 152 descobertos, 151 aprovados, 1 skip DPAPI (15,580 s).
+- py_compile dos módulos listados no workflow e node --check ui/app.js aprovados nas duas plataformas.
+- Revisão estática da API: 37 rotas literais da UI têm contraparte no servidor; quatro rotas adicionais são chamadas condicionais (fila e cadastro/edição de agentes). Não substitui teste interativo.
+
+Distribuição: o EXE oficial usa a interface ui/ e o núcleo empacotados. Os BAT são alternativas de desenvolvimento, não produzem necessariamente o mesmo instalador oficial. O index.html da raiz é apenas vitrine. Não é necessário recompilar por uma alteração exclusivamente documental.
+
+Limites: esta auditoria consultou árvores Git, fontes selecionadas, comparação de blobs e logs reais da CI; não repetiu a execução Windows, não recalculou o SHA-256 sobre o binário baixado nem inspecionou internamente o EXE. A comparação de blobs abrange todo o inventário, não equivale a revisão manual linha por linha de todos os arquivos. O autoteste importa o WebView2 e verifica recursos HTTP e API, mas não renderiza a janela interativa completa. Provedores externos e GPU reais, instalação em Windows sem WebView2, migração de todas as versões antigas e assinatura digital própria permanecem sem homologação nesta auditoria. A arquitetura futura não está certificada.
+
+Verificação local do arquivo baixado (PowerShell):
+Get-FileHash .\ArquitetoInfinity-Setup.exe -Algorithm SHA256
+Compare com o manifesto docs/instalador-sha256.txt vigente. Em caso de divergência, não execute.
+
+--- Histórico original (MVP v0.1.0) ---
 14/12/2026 — MVP v0.1.0, testes locais do pacote original.
 test_duplicate_not_counted ... ok
 test_invalid_not_counted ... ok
