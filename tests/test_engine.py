@@ -530,4 +530,46 @@ class Test(unittest.TestCase):
         with patch('engine.local_json',return_value={'message':{'content':'OK'},'done':True}) as req:
             self.assertEqual(p.call_model('ollama','local','system','prompt'),'OK')
             self.assertEqual(req.call_args.args[1]['keep_alive'],'2m')
+    def test_invalid_reviewer_retries_only_review(self):
+        p=self.make(target=1); original=self.fake.call; reviews=[]
+        def call(provider,system,prompt):
+            if 'Responda somente JSON' in system:
+                reviews.append(prompt)
+                if len(reviews)==1: return '{"accepted":'
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(len(reviews),2)
+        self.assertIn('Correção de formato',reviews[1])
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
+        self.assertEqual(self.e.detail(p)['call_counts'],{'Falhou':1,'Respondido':3})
+
+    def test_review_parser_never_infers_approval(self):
+        from engine import parse_review
+        for value in ['true','{"accepted":"true","reason":"ok","next":"x","summary":"x"}','{"accepted":true}', 'texto {"accepted":true}', None]:
+            with self.subTest(value=value):
+                with self.assertRaises(ProviderError): parse_review(value)
+        result=parse_review('```JSON\n{"accepted":false,"reason":"pendente","next":"x","summary":"x"}\n```')
+        self.assertFalse(result['accepted'])
+
+    def test_review_fallback_preserves_rejection(self):
+        p=self.make(target=1); original=self.fake.call
+        self.fake.candidates=lambda provider,role,cycle:['bad','good'] if role=='Revisor' else ['good']
+        self.fake.verdict=False
+        def call_model(provider,model,system,prompt):
+            if model=='bad': return '{"accepted":true'
+            return original(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.assertFalse(self.e.cycle(p))
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['done'],0)
+        self.assertEqual(d['counts'],{'Rejeitado':1})
+        self.assertEqual(d['call_counts'],{'Falhou':1,'Respondido':3})
+
+    def test_review_retry_does_not_exceed_call_budget(self):
+        p=self.make(target=1); self.e.set_call_limit(p,3); self.fake.invalid=True
+        self.assertFalse(self.e.cycle(p))
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['calls_reserved'],3)
+        self.assertEqual(d['project']['done'],0)
 if __name__=='__main__': unittest.main()
