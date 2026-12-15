@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.17.0 — Cofre persistente de credenciais
+- Proteção DPAPI do Windows no banco local, gravação atômica junto às preferências, recuperação automática após reinício e atualização.
+- Campos vazios preservam a chave existente; substituição e remoção seletivas, indicador salvo sem revelar segredo. Modelos lembrados por padrão.
+- Sem armazenamento de chaves em texto puro em sistemas não suportados; falha de abertura preserva o cofre antigo.
+- Testes de persistência, rollback, remoção, migração e instalação/reinstalação com chaves fictícias protegidas.
+
 ## 0.16.0 — Gateways e roteamento conservador
 - Groq, OpenRouter, Kilo Gateway, Requesty e Z.AI (texto), configuração, teste e catálogo onde disponível.
 - Rotação dos novos provedores por ciclo, fallback autorizado, suspensão de credencial HTTP 401 e tratamento de HTTP 402.
