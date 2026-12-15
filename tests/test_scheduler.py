@@ -57,7 +57,8 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(peak[1],2)
         self.assertEqual(set(seen[:50]),set(ids))
         self.assertEqual(len(seen),54)
-        self.assertTrue(all(p['done']==p['target'] for p in self.e.projects()))
+        incomplete=[{'project':p['name'],'done':p['done'],'target':p['target'],'status':p['status'],'last':[(a['status'],a['reason']) for a in self.e.detail(p['id'])['attempts'][:2]]} for p in self.e.projects() if p['done']!=p['target']]
+        self.assertEqual(incomplete,[],repr(incomplete))
     def test_priority_and_aging(self):
         ids=[self.create(i) for i in range(5)]
         seen,_=self.hold_first(ids[:2])
