@@ -64,6 +64,21 @@ class FusionTests(unittest.TestCase):
         self.assertEqual(self.e.detail(p)['project']['status'],'Pausado')
         self.assertEqual(self.fake.calls,[])
         self.assertEqual(self.e.detail(p)['project']['calls_reserved'],0)
+    def test_wait_deadline_is_bounded(self):
+        from unittest.mock import patch
+        p=self.project();self.fake.models={'ollama':'local-test'};self.hold('ollama')
+        with patch('engine.FUSION_WAIT_SECONDS',.2):
+            self.e.start(p);self.wait(lambda:p not in self.e.active)
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['status'],'Bloqueado')
+        self.assertEqual(d['project']['calls_reserved'],0)
+        self.assertIn('tempo máximo',d['attempts'][0]['reason'])
+    def test_suspended_busy_provider_does_not_wait(self):
+        p=self.project();self.fake.models={'ollama':'local-test'};self.hold('ollama')
+        self.e.auth_blocked.add('ollama')
+        self.e.start(p);self.wait(lambda:p not in self.e.active)
+        self.assertEqual(self.e.detail(p)['project']['calls_reserved'],0)
+        self.assertIn('credencial suspensa',self.e.detail(p)['attempts'][0]['reason'])
     def test_local_only_does_not_route_external(self):
         p=self.project(False)
         self.assertTrue(self.e.cycle(p))
