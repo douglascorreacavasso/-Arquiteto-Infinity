@@ -523,7 +523,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None, vault=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.running=set(); self.pending={}; self.deferred={}; self.recovery_counts={}; self.recovery_timer=None; self.rate_wait={}; self.retry_counts={}; self.queue_seq=0; self.dispatch_count=0; self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.provider_slots={}; self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.db_lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.running=set(); self.pending={}; self.deferred={}; self.recovery_counts={}; self.recovery_timer=None; self.rate_wait={}; self.retry_counts={}; self.queue_seq=0; self.dispatch_count=0; self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.provider_slots={}; self.history_budget=12000; self.session_budget=48000
         self.remember_models=True; self.preference_warning=''
         self.vault=vault if vault is not None else WindowsVault()
         self.stored_keys={}; self.credential_warning=''; self.vault_locked=False
@@ -689,10 +689,14 @@ class Engine:
             self.remember_models=remember; self.preference_warning=''
     @contextmanager
     def db(self):
-        c=sqlite3.connect(self.path,timeout=15); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=15000')
-        try:
-            with c: yield c
-        finally: c.close()
+        # Short SQLite operations share one in-process transaction gate; inference
+        # and provider waits are outside it. Reentrant for committed nested reads.
+        with self.db_lock:
+            c=sqlite3.connect(self.path,timeout=15)
+            try:
+                c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=15000')
+                with c: yield c
+            finally: c.close()
     def create(self,name,goal,target,remote=False,team='basico',auto_retries=0,call_limit=0,repo_url=''):
         repo_url=github_repo(repo_url)
         self._validate_retries(auto_retries)
@@ -1128,10 +1132,11 @@ class Engine:
                 elif requeue: self._enqueue_locked(pid)
                 else: self.active.discard(pid); self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
                 self._dispatch_locked()
-        except Exception:
+        except Exception as exc:
+            reason='Falha interna no orquestrador: '+(getattr(exc,'sqlite_errorname',type(exc).__name__))
             with self.lock:
                 with self.db() as c:
-                    c.execute("UPDATE attempts SET status='Falhou',finished=?,reason='Falha interna no orquestrador' WHERE project=? AND status='Executando'",(time.time(),pid))
+                    c.execute("UPDATE attempts SET status='Falhou',finished=?,reason=? WHERE project=? AND status='Executando'",(time.time(),reason,pid))
                     c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
                 self.pending.pop(pid,None); self.running.discard(pid); self.active.discard(pid); self.retry_counts.pop(pid,None)
                 self._dispatch_locked()
@@ -1553,7 +1558,7 @@ class Engine:
                 else: c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' THEN status ELSE 'Bloqueado' END WHERE id=?",(pid,))
             return ok
         except Exception as e:
-            reason=str(e) if isinstance(e,ProviderError) else 'Resposta de revisão inválida ou erro interno: '+type(e).__name__
+            reason=str(e) if isinstance(e,ProviderError) else 'Resposta de revisão inválida ou erro interno: '+getattr(e,'sqlite_errorname',type(e).__name__)
             with self.db() as c:
                 paused=getattr(e,'kind','')=='paused'
                 delay=getattr(e,'retry_after',0) if getattr(e,'kind','')=='temporary_rate' else 0
