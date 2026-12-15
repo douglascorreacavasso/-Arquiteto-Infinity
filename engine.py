@@ -514,7 +514,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None, vault=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.running=set(); self.pending={}; self.retry_counts={}; self.queue_seq=0; self.dispatch_count=0; self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.provider_slots={}; self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.running=set(); self.pending={}; self.deferred={}; self.recovery_counts={}; self.recovery_timer=None; self.rate_wait={}; self.retry_counts={}; self.queue_seq=0; self.dispatch_count=0; self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.provider_slots={}; self.history_budget=12000; self.session_budget=48000
         self.remember_models=True; self.preference_warning=''
         self.vault=vault if vault is not None else WindowsVault()
         self.stored_keys={}; self.credential_warning=''; self.vault_locked=False
@@ -568,6 +568,10 @@ class Engine:
             c.execute("""CREATE TABLE IF NOT EXISTS goal_revisions(
                 project INTEGER NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
                 goal TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(project,revision))""")
+            if 'recovery_limit' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN recovery_limit INTEGER NOT NULL DEFAULT 0 CHECK(recovery_limit BETWEEN 0 AND 3)')
+            if 'retry_after' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
+                c.execute('ALTER TABLE attempts ADD COLUMN retry_after REAL NOT NULL DEFAULT 0')
             if 'queue_priority' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN queue_priority INTEGER NOT NULL DEFAULT 1 CHECK(queue_priority BETWEEN 0 AND 2)')
             if 'parallel_experts' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
@@ -587,7 +591,7 @@ class Engine:
                 UPDATE projects SET calls_reserved=calls_reserved+1 WHERE id=NEW.project;
             END""")
             c.execute("UPDATE provider_calls SET status='Interrompido',finished=?,error='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),))
-            c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando')")
+            c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando','Aguardando recuperação')")
             c.execute('CREATE TABLE IF NOT EXISTS motor_preferences(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)')
             saved=c.execute('SELECT data FROM motor_preferences WHERE id=1').fetchone()
             if saved and isinstance(self.providers,Providers):
@@ -657,7 +661,7 @@ class Engine:
             for provider,key in self.providers.keys.items():
                 if key!=old_keys.get(provider):
                     self.auth_blocked.discard(provider)
-                    self.cooldowns.pop(provider,None)
+                    self.cooldowns.pop(provider,None); self.rate_wait.pop(provider,None)
             self.model_cooldowns.clear()
             self.remember_models=remember; self.preference_warning=''
     @contextmanager
@@ -814,6 +818,11 @@ class Engine:
     @staticmethod
     def _validate_retries(value):
         if type(value) is not int or not 0<=value<=5: raise ValueError('Retentativas automáticas: escolha de 0 a 5')
+    def set_recovery_limit(self,pid,value):
+        if type(value) is not int or not 0<=value<=3: raise ValueError('Recuperação: 0 a 3 retentativas')
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de alterar recuperação')
+            if not c.execute('UPDATE projects SET recovery_limit=? WHERE id=?',(value,pid)).rowcount: raise ValueError('Projeto inexistente')
     def set_retries(self,pid,value):
         self._validate_retries(value)
         with self.lock,self.db() as c:
@@ -877,7 +886,44 @@ class Engine:
             order=self._ordered_queue_locked(c)
             rows={row['id']:dict(row) for row in c.execute('SELECT id,name,status,done,target,queue_priority FROM projects') if row['id'] in self.active}
             return {'workers':2,'running':[rows[i] for i in sorted(self.running) if i in rows],
-                'waiting':[dict(rows[i],position=n+1) for n,i in enumerate(order) if i in rows]}
+                'waiting':[dict(rows[i],position=n+1) for n,i in enumerate(order) if i in rows],
+                'deferred':[dict(rows[i],retry_in=max(0,math.ceil(d-time.monotonic())),retries=self.recovery_counts.get(i,0)) for i,d in sorted(self.deferred.items(),key=lambda x:x[1]) if i in rows]}
+
+    def _schedule_recovery_locked(self):
+        if self.recovery_timer:
+            self.recovery_timer.cancel(); self.recovery_timer=None
+        if self.closed or not self.deferred: return
+        self.recovery_timer=threading.Timer(max(.05,min(self.deferred.values())-time.monotonic()),self._wake_recovery)
+        self.recovery_timer.daemon=True
+        self.recovery_timer.start()
+
+    def _wake_recovery(self):
+        with self.lock:
+            if self.closed: return
+            now=time.monotonic()
+            ready=[pid for pid,deadline in self.deferred.items() if deadline<=now]
+            with self.db() as c:
+                for pid in ready:
+                    p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
+                    if p and p['status']=='Aguardando recuperação' and p['done']<p['target'] and (not p['call_limit'] or p['calls_reserved']<p['call_limit']):
+                        c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,)); self._enqueue_locked(pid)
+                    else:
+                        if p and p['status']=='Aguardando recuperação':
+                            c.execute("UPDATE projects SET status='Bloqueado' WHERE id=?",(pid,))
+                        self.active.discard(pid); self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
+                    self.deferred.pop(pid,None)
+            self._schedule_recovery_locked()
+            self._dispatch_locked()
+
+    def close_recovery(self):
+        with self.lock:
+            self.closed=True
+            if self.recovery_timer: self.recovery_timer.cancel(); self.recovery_timer=None
+            with self.db() as c:
+                c.executemany("UPDATE projects SET status='Pausado' WHERE id=? AND status='Aguardando recuperação'",[(pid,) for pid in self.deferred])
+            for pid in self.deferred:
+                self.active.discard(pid); self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
+            self.deferred.clear()
 
     def _dispatch_locked(self):
         if self.closed: return
@@ -908,7 +954,7 @@ class Engine:
                 c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,))
                 started.append(pid)
         for pid in started:
-            self.active.add(pid); self.retry_counts[pid]=0; self._enqueue_locked(pid)
+            self.active.add(pid); self.retry_counts[pid]=0; self.recovery_counts[pid]=0; self._enqueue_locked(pid)
         self._dispatch_locked()
         return {'started':started,'skipped':skipped}
 
@@ -964,13 +1010,14 @@ class Engine:
         if not isinstance(ids,list) or not 1<=len(ids)<=500 or any(type(i) is not int or i<=0 for i in ids):
             raise ValueError('Selecione de 1 a 500 projetos')
         with self.lock:
-            queued=[pid for pid in dict.fromkeys(ids) if pid in self.pending]
+            queued=[pid for pid in dict.fromkeys(ids) if pid in self.pending or pid in self.deferred]
             running=[pid for pid in dict.fromkeys(ids) if pid in self.running]
             with self.db() as c:
                 c.executemany("UPDATE projects SET status='Pausado' WHERE id=?",[(pid,) for pid in queued])
                 c.executemany("UPDATE projects SET status='Pausando' WHERE id=? AND status IN ('Na fila','Executando','Bloqueado')",[(pid,) for pid in running])
             for pid in queued:
-                self.pending.pop(pid,None); self.active.discard(pid); self.retry_counts.pop(pid,None)
+                self.pending.pop(pid,None); self.deferred.pop(pid,None); self.active.discard(pid); self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
+            self._schedule_recovery_locked()
             return {'paused':queued,'pausing':running}
 
     def pause(self,pid):
@@ -978,7 +1025,7 @@ class Engine:
 
     def _run(self,pid):
         # One attempt per quantum: no long project monopolizes a worker.
-        requeue=False
+        requeue=False; defer=0
         try:
             with self.lock,self.db() as c:
                 p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone())
@@ -989,18 +1036,23 @@ class Engine:
                 current=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
                 if run and not self.closed and current['status']!='Pausando' and current['done']<current['target']:
                     if ok:
-                        self.retry_counts[pid]=0; requeue=True
+                        self.retry_counts[pid]=0; self.recovery_counts[pid]=0; requeue=True
                     else:
-                        last=c.execute('SELECT status FROM attempts WHERE project=? ORDER BY id DESC LIMIT 1',(pid,)).fetchone()
+                        last=c.execute('SELECT status,retry_after FROM attempts WHERE project=? ORDER BY id DESC LIMIT 1',(pid,)).fetchone()
                         if last and last[0]=='Rejeitado' and self.retry_counts.get(pid,0)<current['auto_retries']:
                             self.retry_counts[pid]=self.retry_counts.get(pid,0)+1; requeue=True
-                if requeue: c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,))
+                        elif last and last['status']=='Falhou' and 0<last['retry_after']<=86400 and self.recovery_counts.get(pid,0)<current['recovery_limit'] and (not current['call_limit'] or current['calls_reserved']<current['call_limit']):
+                            self.recovery_counts[pid]=self.recovery_counts.get(pid,0)+1; defer=last['retry_after']
+                if defer: c.execute("UPDATE projects SET status='Aguardando recuperação' WHERE id=?",(pid,))
+                elif requeue: c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,))
                 else: c.execute("UPDATE projects SET status=CASE WHEN done>=target THEN 'Concluído (texto)' WHEN status='Bloqueado' THEN status ELSE 'Pausado' END WHERE id=?",(pid,))
                 # Transition and dispatch while holding the same lock, after commit.
                 c.commit()
                 self.running.discard(pid)
-                if requeue: self._enqueue_locked(pid)
-                else: self.active.discard(pid); self.retry_counts.pop(pid,None)
+                if defer:
+                    self.deferred[pid]=time.monotonic()+defer; self._schedule_recovery_locked()
+                elif requeue: self._enqueue_locked(pid)
+                else: self.active.discard(pid); self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
                 self._dispatch_locked()
         except Exception:
             with self.lock:
@@ -1206,7 +1258,7 @@ class Engine:
             image_note='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
             context+=image_note; base_context+=image_note
         if not choices: raise ProviderError('Nenhum modelo de conversa textual elegível; revise o catálogo ou teste um modelo individualmente','capability')
-        renewed=False; skip_local=False; review_retried=False
+        renewed=False; skip_local=False; review_retried=False; retry_deadlines=[]
         for index,(provider,model) in enumerate(choices):
             if provider=='ollama' and skip_local: continue
             if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
@@ -1223,6 +1275,7 @@ class Engine:
                         failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
                     cooling=max(self.cooldowns.get(provider,0),self.model_cooldowns.get((provider,model),0))>time.monotonic()
                 if cooling:
+                    if self.rate_wait.get(provider,0)>time.monotonic(): retry_deadlines.append(self.rate_wait[provider])
                     failures.append(f'{provider}: cooldown ativo'); continue
                 t=time.monotonic()
                 with self.db() as c:
@@ -1244,7 +1297,12 @@ class Engine:
                     if kind=='auth':
                         with self.lock: self.auth_blocked.add(provider)
                     if error=='HTTP 429' or kind in ('rate','quota'):
-                        with self.lock: self.cooldowns[provider]=time.monotonic()+max(60,getattr(e,'retry_after',0))
+                        with self.lock:
+                            deadline=time.monotonic()+max(60,getattr(e,'retry_after',0))
+                            self.cooldowns[provider]=deadline
+                            if kind=='rate' or (error=='HTTP 429' and kind!='quota'):
+                                self.rate_wait[provider]=deadline; retry_deadlines.append(deadline)
+                            else: self.rate_wait.pop(provider,None)
                     with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
                     if not isinstance(e,ProviderError): raise
                     if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
@@ -1263,7 +1321,8 @@ class Engine:
                     mid=c.execute('INSERT INTO messages(project,attempt,role,provider,model,content,created,duration) VALUES(?,?,?,?,?,?,?,?)',(p['id'],aid,role,provider,model,out,time.time(),time.monotonic()-t)).lastrowid
                     c.execute("UPDATE provider_calls SET status='Respondido',finished=?,message=? WHERE id=?",(time.time(),mid,call_id))
                 return out,provider
-        raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado')
+        wait=max(1,math.ceil(min(retry_deadlines)-time.monotonic())) if retry_deadlines else 0
+        raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado','temporary_rate' if wait else '',wait)
     def cycle(self,pid):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -1343,7 +1402,8 @@ class Engine:
             reason=str(e) if isinstance(e,ProviderError) else 'Resposta de revisão inválida ou erro interno: '+type(e).__name__
             with self.db() as c:
                 paused=getattr(e,'kind','')=='paused'
-                c.execute("UPDATE attempts SET status=?,finished=?,reason=? WHERE id=?",('Interrompido' if paused else 'Falhou',time.time(),reason,aid))
+                delay=getattr(e,'retry_after',0) if getattr(e,'kind','')=='temporary_rate' else 0
+                c.execute("UPDATE attempts SET status=?,finished=?,reason=?,retry_after=? WHERE id=?",('Interrompido' if paused else 'Falhou',time.time(),reason,delay,aid))
                 c.execute("UPDATE projects SET status=CASE WHEN status='Pausando' OR ? THEN 'Pausando' ELSE 'Bloqueado' END WHERE id=?",(int(paused),pid))
             return False
     def export(self,pid):
