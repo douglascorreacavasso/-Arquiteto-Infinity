@@ -51,7 +51,9 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(len(q['running']),2); self.assertEqual(len(q['waiting']),48)
         self.assertEqual([p['id'] for p in q['waiting']],ids[2:])
         self.release.set()
-        self.wait(lambda:not self.e.active)
+        # The 54 real SQLite transactions can exceed 20 s on shared Windows runners.
+        # Preserve all completion, fairness and concurrency assertions; only bound the wait.
+        self.wait(lambda:not self.e.active,timeout=90)
         self.assertEqual(peak[1],2)
         self.assertEqual(set(seen[:50]),set(ids))
         self.assertEqual(len(seen),54)
