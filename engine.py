@@ -373,9 +373,9 @@ class Providers:
         t=time.monotonic()
         try:
             with generation_slot(30) as waited:
-                d=response_object(local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=max(1,120-waited)))
-            if not d.get('done') or not isinstance(d.get('response'),str) or not d['response'].strip(): raise ProviderError('Sem resposta textual completa')
-            if d.get('done_reason')=='length': raise ProviderError('Resposta de teste truncada','output_limit')
+                d=response_object(local_json(endpoint+'/api/chat',{'model':name,'messages':[{'role':'user','content':'Liste três cores simples, separadas por vírgulas.'}],'stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=max(1,120-waited)))
+            out=ollama_text(d)
+            if not d.get('done') or not out.strip(): raise ProviderError('Sem resposta textual completa')
             count=d.get('eval_count',0); duration=d.get('eval_duration',0)
             valid=type(count) is int and 0<=count<=1000000 and type(duration) is int and duration>0
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if valid else None,'error':''}
@@ -1206,6 +1206,9 @@ class Engine:
                 slot=self.provider_slots.setdefault(provider,threading.Lock())
             # One in-flight generation per provider, shared by all projects.
             with slot:
+                # A sibling project may have rejected this model while we waited.
+                if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
+                    failures.append(f'{provider}/{model}: capacidade textual não elegível'); continue
                 with self.lock:
                     if provider in self.auth_blocked:
                         failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
