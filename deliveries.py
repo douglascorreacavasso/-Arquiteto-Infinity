@@ -50,7 +50,12 @@ def create_delivery(engine,pid,destination):
                 for a in c.execute("SELECT * FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle",(pid,)):
                     count+=1
                     if a['cycle']!=count: raise ValueError('Lacuna na sequência de ciclos aceitos')
-                    messages=[dict(m) for m in c.execute('SELECT role,provider,model,content FROM messages WHERE project=? AND attempt=? ORDER BY id',(pid,a['id']))]
+                    messages=[dict(m) for m in c.execute('SELECT role,provider,model,content,reused_from FROM messages WHERE project=? AND attempt=? ORDER BY id',(pid,a['id']))]
+                    for m in messages:
+                        if m['reused_from']:
+                            source=c.execute("""SELECT m.role,m.provider,m.model,m.content FROM messages m JOIN provider_calls pc ON pc.message=m.id
+                                WHERE m.id=? AND m.project=? AND m.reused_from IS NULL AND pc.project=m.project AND pc.attempt=m.attempt AND pc.status='Respondido'""",(m['reused_from'],pid)).fetchone()
+                            if not source or any(source[k]!=m[k] for k in ('role','provider','model','content')): raise ValueError('Origem do checkpoint divergente no ciclo '+str(count))
                     contributions=[m for m in messages if m['role'] not in ('Planejador','Revisor')]
                     if not contributions or contributions[0]['role']!='Especialista' or not any(m['role']=='Revisor' for m in messages):
                         raise ValueError('Evidência textual incompleta no ciclo '+str(count))
@@ -61,7 +66,7 @@ def create_delivery(engine,pid,destination):
                     j.write(json.dumps(record,ensure_ascii=False)+'\n')
                     h.write(f'<section><h2>Ciclo {count}</h2><small>Revisão do objetivo: {a["goal_revision"]} | SHA-256: '+esc(a['digest'])+'</small><p>Parecer: '+esc(a['reason'] or '')+'</p>')
                     for m in contributions:
-                        h.write('<h3>'+esc(m['role'])+'</h3><small>'+esc(m['provider']+'/'+m['model'])+'</small><pre>'+esc(m['content'])+'</pre>')
+                        h.write('<h3>'+esc(m['role'])+'</h3><small>'+esc(m['provider']+'/'+m['model']+(f' | Reaproveitada da mensagem {m["reused_from"]}' if m['reused_from'] else ''))+'</small><pre>'+esc(m['content'])+'</pre>')
                     if a['user_report']: h.write('<h3>Resposta destinada ao usuário</h3><pre>'+esc(a['user_report'])+'</pre>')
                     h.write('</section>')
                 h.write('<h2>Orientações do usuário</h2>')
