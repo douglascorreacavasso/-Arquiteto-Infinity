@@ -11,23 +11,26 @@ function Install-App {
     if (!(Test-Path (Join-Path $install 'ArquitetoInfinity.exe'))) { throw 'Aplicativo não instalado' }
     if (!(Test-Path $reg)) { throw 'Registro de instalação ausente' }
 }
-function Check-App {
+function Check-App([string]$credentialMode = '') {
     $result = Join-Path $data 'self-test.json'
     Remove-Item $result -ErrorAction SilentlyContinue
-    $p = Start-Process -FilePath (Join-Path $install 'ArquitetoInfinity.exe') -ArgumentList '--self-test' -Wait -PassThru
+    $argsList = @('--self-test')
+    if ($credentialMode) { $argsList += $credentialMode }
+    $p = Start-Process -FilePath (Join-Path $install 'ArquitetoInfinity.exe') -ArgumentList $argsList -Wait -PassThru
     if ($p.ExitCode -ne 0 -or !(Test-Path $result)) { throw "Autoteste do EXE falhou: $($p.ExitCode)" }
     $state = Get-Content $result -Raw | ConvertFrom-Json
     if (!$state.ok) { throw 'Autoteste retornou falha' }
 }
 Install-App
-Check-App
+Check-App '--installer-credential-write'
 Set-Content $marker 'preservar'
 $db = Join-Path $data 'infinity.sqlite3'
 if (!(Test-Path $db)) { throw 'Banco local não criado' }
 Install-App
 if ((Get-Content $marker -Raw).Trim() -ne 'preservar' -or !(Test-Path $db)) { throw 'Reinstalação perdeu dados' }
-Check-App
+Check-App '--installer-credential-read'
+Remove-Item (Join-Path $data 'installer-credential-smoke.sqlite3') -ErrorAction Stop
 $p = Start-Process -FilePath (Join-Path $install 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Desinstalação falhou' }
 if ((Test-Path (Join-Path $install 'ArquitetoInfinity.exe')) -or !(Test-Path $db) -or !(Test-Path $marker)) { throw 'Desinstalação incorreta' }
-Write-Host 'Instalação, autoteste do EXE, reinstalação e desinstalação passaram; dados preservados.'
+Write-Host 'Instalação, autoteste do EXE, reinstalação e desinstalação passaram; dados, modelos e credenciais DPAPI de teste preservados.'
