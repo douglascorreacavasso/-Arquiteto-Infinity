@@ -6,7 +6,7 @@ python -m pip install -r requirements.txt pyinstaller pillow
 if ($LASTEXITCODE -ne 0) { throw 'Dependências de build falharam' }
 python packaging/make_icon.py
 if ($LASTEXITCODE -ne 0) { throw 'Ícone não gerado' }
-python -m PyInstaller --noconfirm --clean --windowed --onedir --name ArquitetoInfinity --icon build/infinity.ico --add-data "ui;ui" --hidden-import webview.platforms.edgechromium app.py
+python -m PyInstaller --noconfirm --clean --windowed --onedir --name ArquitetoInfinity --icon build/infinity.ico --add-data "programa/interface;ui" --hidden-import webview.platforms.edgechromium programa/nucleo/app.py
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller falhou' }
 Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile build/MicrosoftEdgeWebview2Setup.exe
 $sig = Get-AuthenticodeSignature build/MicrosoftEdgeWebview2Setup.exe
