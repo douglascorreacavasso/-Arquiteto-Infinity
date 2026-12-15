@@ -64,7 +64,7 @@ class EvidenceTests(unittest.TestCase):
                 self.assertFalse(c['text_eligible']);self.assertTrue(c['can_test'])
                 e.providers.remember_catalog('ollama','gemma3:4b',{'capabilities':['completion']})
                 self.assertFalse(e.providers.model_capability('ollama','gemma3:4b')['text_eligible'])
-                with patch('engine.local_json',return_value={'done':True,'response':'azul, verde, vermelho'}):
+                with patch('engine.local_json',return_value={'done':True,'message':{'content':'azul, verde, vermelho'}}):
                     self.assertTrue(e.providers.benchmark_local('gemma3:4b')['ok'])
                 self.assertTrue(e.providers.model_capability('ollama','gemma3:4b')['text_eligible'])
             finally: e.pool.shutdown()
