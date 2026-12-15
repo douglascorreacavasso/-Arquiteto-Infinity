@@ -1,4 +1,4 @@
-import os, sys, threading, json, secrets, webbrowser
+import os, sys, threading, json, secrets, webbrowser, sqlite3, subprocess, tempfile
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
@@ -88,14 +88,26 @@ class Handler(BaseHTTPRequestHandler):
                     if engine.active or engine.testing: raise ValueError('Pause os projetos e aguarde diagnósticos antes de alterar motores')
                     engine.providers.configure(d)
                 result={'ok':True}
+            elif path=='/api/open-output':
+                kind=d.get('kind')
+                if kind not in ('exports','deliveries'): raise ValueError('Pasta inválida')
+                dest=DATA/kind; dest.mkdir(exist_ok=True)
+                if os.name=='nt': os.startfile(str(dest))
+                elif sys.platform=='darwin': subprocess.Popen(['open',str(dest)])
+                else: subprocess.Popen(['xdg-open',str(dest)])
+                result={'path':str(dest)}
             elif path=='/api/delivery': result=create_delivery(engine,int(d['id']),DATA/'deliveries')
             elif path=='/api/save-report':
-                pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'; file.write_text(report,encoding='utf-8'); result={'path':str(file)}
+                pid=int(d['id']); report=engine.export(pid); dest=DATA/'exports'; dest.mkdir(exist_ok=True); file=dest/f'projeto-{pid}.md'
+                with tempfile.TemporaryDirectory(dir=dest) as temp:
+                    staged=Path(temp)/'relatorio.md'; staged.write_text(report,encoding='utf-8'); os.replace(staged,file)
+                result={'path':str(file),'bytes':file.stat().st_size}
             elif path=='/api/add-agent': result={'role':engine.add_agent(int(d['id']),d['role'],d['instructions'])}
             elif path=='/api/agent': engine.set_agent(int(d['id']),d['role'],d['instructions'],d.get('preferred')); result={'ok':True}
             else: self.send({'error':'Rota inexistente'},status=404); return
             self.send(result)
-        except OSError: self.send({'error':'Falha de gravação local; verifique espaço e permissões'},status=500)
+        except sqlite3.Error: self.send({'error':'Falha no banco local; tente exportar novamente e preserve o banco para diagnóstico'},status=500)
+        except OSError: self.send({'error':'Falha de gravação ou abertura local; verifique espaço e permissões'},status=500)
         except (ValueError,KeyError,TypeError,ProviderError) as e: self.send({'error':str(e)},status=400)
 
 def main():
