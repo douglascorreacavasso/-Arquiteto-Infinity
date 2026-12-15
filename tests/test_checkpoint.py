@@ -6,7 +6,7 @@ from model_evidence import ModelEvidence
 
 class Fixture:
     models={'ollama':'local-test','openai':'remote-test'}
-    def __init__(self): self.calls=[];self.fail_role='Revisor';self.lock=threading.Lock()
+    def __init__(self): self.calls=[];self.fail_role='Revisor';self.accept=True;self.lock=threading.Lock()
     def available(self,p): return p in self.models
     def call(self,p,system,prompt):
         role=('Revisor' if 'Responda somente JSON' in system else
@@ -15,7 +15,7 @@ class Fixture:
               'Analista de testes' if 'Defina verificações' in system else 'Arquiteto técnico')
         with self.lock: self.calls.append((role,p)); n=len(self.calls)
         if role==self.fail_role: raise ProviderError('Limite temporário','rate',60)
-        if role=='Revisor': return json.dumps(dict(accepted=True,reason='OK',next='Próximo',summary='Resumo'))
+        if role=='Revisor': return json.dumps(dict(accepted=self.accept,reason='OK',next='Próximo',summary='Resumo'))
         return role+' contribuição '+str(n)
 
 class CheckpointTests(unittest.TestCase):
@@ -86,6 +86,14 @@ class CheckpointTests(unittest.TestCase):
         self.clear_wait();self.assertTrue(self.e.cycle(p))
         d=self.e.detail(p);latest=d['attempts'][0]['id']
         self.assertEqual({m['role']:m['reused_from'] for m in d['messages'] if m['attempt']==latest and m['reused_from']},initial)
+    def test_changed_corrective_context_does_not_reuse_checkpoint(self):
+        p=self.project();self.fake.fail_role='';self.fake.accept=False
+        self.assertFalse(self.e.cycle(p))
+        self.fake.accept=True;self.fake.fail_role='Revisor'
+        self.assertFalse(self.e.cycle(p))
+        before=len(self.fake.calls);self.clear_wait()
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual([r for r,_ in self.fake.calls[before:]],['Planejador','Especialista','Revisor'])
     def test_evidence_releases_database_handle(self):
         path=self.root/'evidence.db';cache=ModelEvidence(path)
         cache.put(('ollama','localhost','fixture'),'probe',True)
