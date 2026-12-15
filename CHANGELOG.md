@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.25.0 — Recuperação de limites temporários
+- Retentativas técnicas opcionais (0–3 por ciclo), sem ocupar trabalhador durante cooldown e com retorno à fila justa.
+- Preserva progresso, orçamento e autorização. Pausa e encerramento cancelam espera. Erros de cobrança explícita, credencial e modalidade não acionam recuperação por si sós.
+- Sete novos testes de recuperação, alternativa funcional, limites, cancelamento, orçamento e reinício.
+
 ## 0.24.0 — Entrega rastreável por revisão
 - Identifica respostas históricas após edição do objetivo; contagem de tentativas e chamadas por revisão.
 - Evidência do último ciclo aceito: hash, modelos, estados e duração das chamadas, inclusive fallback.
