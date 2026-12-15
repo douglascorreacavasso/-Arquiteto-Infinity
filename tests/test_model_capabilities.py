@@ -72,6 +72,8 @@ class CapabilityTests(unittest.TestCase):
             try:
                 pid=e.create('Projeto','Objetivo',1)
                 with patch('engine.guarded_local_chat') as gen:
+                    self.assertEqual(e.start_many([pid])['started'],[])
+                    with self.assertRaises(ValueError): e.start(pid)
                     self.assertFalse(e.cycle(pid));gen.assert_not_called()
                 self.assertEqual(e.detail(pid)['project']['calls_reserved'],0)
                 self.assertEqual(e.detail(pid)['project']['done'],0)
