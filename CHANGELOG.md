@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.16.0 — Gateways e roteamento conservador
+- Groq, OpenRouter, Kilo Gateway, Requesty e Z.AI (texto), configuração, teste e catálogo onde disponível.
+- Rotação dos novos provedores por ciclo, fallback autorizado, suspensão de credencial HTTP 401 e tratamento de HTTP 402.
+- Modo gratuito conservador por projeto: Ollama e rotas OpenRouter free; preferências antigas migradas sem chaves.
+- Seis testes adicionais de contrato, privacidade, rotação, restrição de custo, credenciais e migração. APIs reais e UI Windows ainda não homologadas.
+
 ## 0.15.0 — Preferências e descoberta consistente
 - Persistência opcional de modelos/endereço sem credenciais, remoção explícita e migração do banco.
 - Invalidação do catálogo ao trocar servidor, contagem de seleção, limpeza de senhas do diálogo e escolha remota sem identificadores presumidos.
