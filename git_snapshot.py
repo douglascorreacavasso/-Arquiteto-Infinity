@@ -28,13 +28,15 @@ def read_snapshot(folder,paths):
     git=shutil.which('git')
     if not git: raise ValueError('Git não instalado. Instale Git for Windows e reabra o Infinity.')
     env={k:v for k,v in os.environ.items() if not k.upper().startswith('GIT_')}
-    env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=os.devnull,GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1',GIT_OPTIONAL_LOCKS='0',GIT_LITERAL_PATHSPECS='1')
+    env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=os.devnull,GIT_TERMINAL_PROMPT='0',GIT_NO_LAZY_FETCH='1',GIT_NO_REPLACE_OBJECTS='1',GIT_OPTIONAL_LOCKS='0',GIT_LITERAL_PATHSPECS='1')
     def run(*args):
         try:
-            result=subprocess.run([git,'-c','core.fsmonitor=false','-c','core.hooksPath='+os.devnull,'-C',str(root),*args],capture_output=True,timeout=15,env=env,check=False)
+            result=subprocess.run([git,'-c','protocol.allow=never','-c','core.fsmonitor=false','-c','core.hooksPath='+os.devnull,'-C',str(root),*args],capture_output=True,timeout=15,env=env,check=False)
         except (OSError,subprocess.TimeoutExpired): raise ValueError('Não foi possível ler o Git local') from None
         if result.returncode: raise ValueError('Git não conseguiu ler a revisão ou arquivo solicitado')
         return result.stdout
+    top=Path(run('rev-parse','--show-toplevel').decode('utf-8').strip()).resolve()
+    if top!=root: raise ValueError('Informe a raiz da cópia local do repositório')
     commit=run('rev-parse','--verify','HEAD^{commit}').decode('ascii').strip()
     if not OID.fullmatch(commit): raise ValueError('Revisão Git inválida')
     files=[];total=0
@@ -50,6 +52,8 @@ def read_snapshot(folder,paths):
         if not 0<size<=MAX_FILE or total+size>MAX_TOTAL: raise ValueError('Limite de tamanho excedido: '+name)
         raw=run('cat-file','blob',oid)
         if len(raw)!=size or b'\x00' in raw: raise ValueError('Arquivo binário ou inválido: '+name)
+        git_hash=hashlib.new('sha1' if len(oid)==40 else 'sha256',b'blob '+str(size).encode()+b'\x00'+raw).hexdigest()
+        if git_hash!=oid: raise ValueError('Hash Git divergente: '+name)
         try: body=raw.decode('utf-8')
         except UnicodeError: raise ValueError('Use arquivos de texto UTF-8: '+name) from None
         if re.search(r'-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:sk-(?:proj-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})',body):
