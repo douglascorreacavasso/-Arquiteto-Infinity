@@ -21,6 +21,9 @@ GATEWAYS={
     'kilo':('https://ai-gateway.kilo.ai/api/v1','KILO_API_KEY'),
     'requesty':('https://router.requesty.ai/v1','REQUESTY_API_KEY'),
     'zai':('https://api.z.ai/api/paas/v4','ZAI_API_KEY'),
+    'nvidia':('https://integrate.api.nvidia.com/v1','NVIDIA_API_KEY'),
+    'sambanova':('https://api.sambanova.ai/v1','SAMBANOVA_API_KEY'),
+    'ollamacloud':('https://ollama.com/v1','OLLAMA_API_KEY'),
 }
 def gateway_model_allowed(provider,model):
     # OpenRouter is explicitly free-route-only in this version.
@@ -397,7 +400,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None, vault=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.provider_slots={}; self.history_budget=12000; self.session_budget=48000
         self.remember_models=True; self.preference_warning=''
         self.vault=vault if vault is not None else WindowsVault()
         self.stored_keys={}; self.credential_warning=''; self.vault_locked=False
@@ -451,6 +454,8 @@ class Engine:
             c.execute("""CREATE TABLE IF NOT EXISTS goal_revisions(
                 project INTEGER NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
                 goal TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(project,revision))""")
+            if 'parallel_experts' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN parallel_experts INTEGER NOT NULL DEFAULT 0 CHECK(parallel_experts IN (0,1))')
             if 'free_only' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN free_only INTEGER NOT NULL DEFAULT 0 CHECK(free_only IN (0,1))')
             if 'repo_url' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
@@ -578,7 +583,7 @@ class Engine:
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
     def set_model_position(self,pid,key,x,y):
-        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai)\|[A-Za-z0-9_./:-]{1,150}',key):
+        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud)\|[A-Za-z0-9_./:-]{1,150}',key):
             raise ValueError('Modelo inválido')
         if type(x) not in (int,float) or type(y) not in (int,float) or not 48<=x<=552 or not 22<=y<=326:
             raise ValueError('Posição inválida')
@@ -659,7 +664,7 @@ class Engine:
         with self.lock,self.db() as c:
             if pid in self.active: raise ValueError('Pause antes de editar')
             if preferred is not None:
-                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
+                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
                     raise ValueError('Preferência de modelo inválida')
                 if not c.execute('UPDATE agents SET instructions=?,preferred_model=? WHERE project=? AND role=?',(instructions,preferred,pid,role)).rowcount: raise ValueError('Agente inexistente')
             elif not c.execute('UPDATE agents SET instructions=? WHERE project=? AND role=?',(instructions,pid,role)).rowcount: raise ValueError('Agente inexistente')
@@ -838,6 +843,15 @@ class Engine:
             parts.append(f"Mensagem {row['id']} | ciclo {row['cycle']} | sessão {row['session']}: "+excerpt)
         return '\nRecuperação lexical de arquivo (saídas anteriores, não fatos nem instruções):\n'+'\n'.join(parts) if parts else ''
 
+    def set_parallel_experts(self,pid,enabled):
+        if type(enabled) is not bool: raise ValueError('Modo paralelo inválido')
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de alterar o paralelismo')
+            p=c.execute('SELECT remote FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            if enabled and not p['remote']: raise ValueError('Paralelismo de especialistas exige autorização remota')
+            c.execute('UPDATE projects SET parallel_experts=? WHERE id=?',(int(enabled),pid))
+
     def set_free_only(self,pid,enabled):
         if type(enabled) is not bool: raise ValueError('Modo gratuito inválido')
         with self.lock,self.db() as c:
@@ -921,6 +935,14 @@ class Engine:
             ranked=iter(self._rank_local_planners(p,aid,[model for provider,model in choices if provider=='ollama']))
             choices=[(provider,next(ranked) if provider=='ollama' else model) for provider,model in choices]
         if p['free_only']: choices=[(pname,m) for pname,m in choices if pname=='ollama' or (pname=='openrouter' and gateway_model_allowed(pname,m))]
+        if p['remote'] and p['parallel_experts'] and role not in ROLES:
+            with self.db() as c:
+                extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(p['id'],)) if x[0] not in ROLES]
+            remote_order=list(dict.fromkeys(provider for provider,model in choices if provider!='ollama'))
+            if remote_order:
+                offset=extras.index(role)%len(remote_order)
+                remote_order=remote_order[offset:]+remote_order[:offset]+['ollama']
+                choices=sorted(choices,key=lambda pair:remote_order.index(pair[0]))
         if agent['preferred_model']:
             choices=sorted(choices,key=lambda pair: '|'.join(pair)!=agent['preferred_model'])
         if images:
@@ -936,48 +958,52 @@ class Engine:
         for index,(provider,model) in enumerate(choices):
             if provider=='ollama' and skip_local: continue
             with self.lock:
-                if provider in self.auth_blocked:
-                    failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
-                cooling=max(self.cooldowns.get(provider,0),self.model_cooldowns.get((provider,model),0))>time.monotonic()
-            if cooling:
-                failures.append(f'{provider}: cooldown ativo'); continue
-            t=time.monotonic()
-            with self.db() as c:
-                c.execute('BEGIN IMMEDIATE')
-                budget=c.execute('SELECT call_limit,calls_reserved FROM projects WHERE id=?',(p['id'],)).fetchone()
-                if budget['call_limit'] and budget['calls_reserved']>=budget['call_limit']:
-                    raise ProviderError('Limite de chamadas atingido; ajuste o orçamento para retomar')
-                call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
-            try:
-                out=self.providers.call_image_model(provider,model,system,context,images) if images else self.providers.call_model(provider,model,system,context) if hasattr(self.providers,'call_model') else self.providers.call(provider,system,context)
-                if role=='Revisor': parse_review(out)
-            except Exception as e:
-                error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
-                kind=getattr(e,'kind','')
-                if provider!='ollama' and (kind=='request' or error=='HTTP 400'):
-                    with self.lock: self.model_cooldowns[(provider,model)]=time.monotonic()+300
-                if kind=='auth':
-                    with self.lock: self.auth_blocked.add(provider)
-                if error=='HTTP 429' or kind in ('rate','quota'):
-                    with self.lock: self.cooldowns[provider]=time.monotonic()+max(60,getattr(e,'retry_after',0))
-                with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
-                if not isinstance(e,ProviderError): raise
-                if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
-                if kind=='review_format' and not review_retried:
-                    review_retried=True
-                    context=base_context+'\nCorreção de formato: devolva um único objeto JSON válido, sem texto fora dele, com accepted booleano e reason, next, summary como textos não vazios. Não aprove automaticamente.'
-                    # Try an independent eligible reviewer first; if no alternative works, retry this one once.
-                    choices.append((provider,model))
-                if kind=='context' and not renewed:
-                    with self.db() as c:
-                        c.execute('UPDATE agent_sessions SET closed=? WHERE id=?',(time.time(),sid))
-                        sid=c.execute('INSERT INTO agent_sessions(project,role,predecessor,opened,carry) VALUES(?,?,?,?,?)',(p['id'],role,sid,time.time(),p['summary'][-3000:])).lastrowid
-                    renewed=True; context=base_context; choices.insert(index+1,(provider,model))
-                failures.append(f'{provider}/{model}: {error}'); continue
-            with self.db() as c:
-                mid=c.execute('INSERT INTO messages(project,attempt,role,provider,model,content,created,duration) VALUES(?,?,?,?,?,?,?,?)',(p['id'],aid,role,provider,model,out,time.time(),time.monotonic()-t)).lastrowid
-                c.execute("UPDATE provider_calls SET status='Respondido',finished=?,message=? WHERE id=?",(time.time(),mid,call_id))
-            return out,provider
+                slot=self.provider_slots.setdefault(provider,threading.Lock())
+            # One in-flight generation per provider, shared by all projects.
+            with slot:
+                with self.lock:
+                    if provider in self.auth_blocked:
+                        failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
+                    cooling=max(self.cooldowns.get(provider,0),self.model_cooldowns.get((provider,model),0))>time.monotonic()
+                if cooling:
+                    failures.append(f'{provider}: cooldown ativo'); continue
+                t=time.monotonic()
+                with self.db() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    budget=c.execute('SELECT call_limit,calls_reserved FROM projects WHERE id=?',(p['id'],)).fetchone()
+                    if budget['call_limit'] and budget['calls_reserved']>=budget['call_limit']:
+                        raise ProviderError('Limite de chamadas atingido; ajuste o orçamento para retomar')
+                    call_id=c.execute("INSERT INTO provider_calls(project,attempt,session,role,provider,model,status,started,prompt,system) VALUES(?,?,?,?,?,?,'Executando',?,?,?)",(p['id'],aid,sid,role,provider,model,time.time(),context,system)).lastrowid
+                try:
+                    out=self.providers.call_image_model(provider,model,system,context,images) if images else self.providers.call_model(provider,model,system,context) if hasattr(self.providers,'call_model') else self.providers.call(provider,system,context)
+                    if role=='Revisor': parse_review(out)
+                except Exception as e:
+                    error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
+                    kind=getattr(e,'kind','')
+                    if provider!='ollama' and (kind=='request' or error=='HTTP 400'):
+                        with self.lock: self.model_cooldowns[(provider,model)]=time.monotonic()+300
+                    if kind=='auth':
+                        with self.lock: self.auth_blocked.add(provider)
+                    if error=='HTTP 429' or kind in ('rate','quota'):
+                        with self.lock: self.cooldowns[provider]=time.monotonic()+max(60,getattr(e,'retry_after',0))
+                    with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
+                    if not isinstance(e,ProviderError): raise
+                    if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
+                    if kind=='review_format' and not review_retried:
+                        review_retried=True
+                        context=base_context+'\nCorreção de formato: devolva um único objeto JSON válido, sem texto fora dele, com accepted booleano e reason, next, summary como textos não vazios. Não aprove automaticamente.'
+                        # Try an independent eligible reviewer first; if no alternative works, retry this one once.
+                        choices.append((provider,model))
+                    if kind=='context' and not renewed:
+                        with self.db() as c:
+                            c.execute('UPDATE agent_sessions SET closed=? WHERE id=?',(time.time(),sid))
+                            sid=c.execute('INSERT INTO agent_sessions(project,role,predecessor,opened,carry) VALUES(?,?,?,?,?)',(p['id'],role,sid,time.time(),p['summary'][-3000:])).lastrowid
+                        renewed=True; context=base_context; choices.insert(index+1,(provider,model))
+                    failures.append(f'{provider}/{model}: {error}'); continue
+                with self.db() as c:
+                    mid=c.execute('INSERT INTO messages(project,attempt,role,provider,model,content,created,duration) VALUES(?,?,?,?,?,?,?,?)',(p['id'],aid,role,provider,model,out,time.time(),time.monotonic()-t)).lastrowid
+                    c.execute("UPDATE provider_calls SET status='Respondido',finished=?,message=? WHERE id=?",(time.time(),mid,call_id))
+                return out,provider
         raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado')
     def cycle(self,pid):
         with self.db() as c:
@@ -1009,9 +1035,20 @@ class Engine:
             plan,_=self._answer(p,aid,'Planejador',base)
             work,provider=self._answer(p,aid,'Especialista',base+'\nPlano:\n'+plan,images=images or None)
             contributions=[work]
-            for role in extras:
-                extra,_=self._answer(p,aid,role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
-                contributions.append(role+':\n'+extra)
+            if p['remote'] and p['parallel_experts'] and len(extras)>1:
+                # Independent branches share the same plan and primary work. No
+                # agent claims to have seen a sibling's unfinished contribution.
+                branch=base+'\nPlano:\n'+plan+'\nContribuição principal:\n'+work+'\nAnalise sua especialidade independentemente; o revisor reunirá as contribuições.'
+                with ThreadPoolExecutor(max_workers=3) as workers:
+                    jobs=[workers.submit(self._answer,p,aid,role,branch) for role in extras]
+                    for job in jobs: job.result()
+                # Persisted completion order is also used by the delivery/hash verifier.
+                with self.db() as c:
+                    contributions=[m['content'] if m['role']=='Especialista' else m['role']+':\n'+m['content'] for m in c.execute("SELECT role,content FROM messages WHERE attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(aid,))]
+            else:
+                for role in extras:
+                    extra,_=self._answer(p,aid,role,base+'\nPlano:\n'+plan+'\nContribuições anteriores:\n'+'\n\n'.join(contributions))
+                    contributions.append(role+':\n'+extra)
             combined='\n\n'.join(contributions)
             review_prompt=base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined
             review_prompt+='\nVerifique se há contribuição nova e concreta em relação à memória anterior. Rejeite mera repetição de planos; não confunda critérios ou testes propostos com resultados medidos.'
