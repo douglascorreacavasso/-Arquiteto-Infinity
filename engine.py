@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ollama_guard import generation_slot, OllamaBusy
 from credential_vault import WindowsVault, VaultError
 from model_capabilities import capability
+from model_evidence import ModelEvidence
 
 ROLES={'Planejador':'Transforme o objetivo em uma próxima tarefa específica e critérios verificáveis.', 'Especialista':'Execute a análise intelectual solicitada. Produza uma contribuição concreta, não alegue testes ou alterações externas não realizadas.', 'Revisor':'Revise criticamente a contribuição, inclusive lacunas e contradições. Responda somente JSON com accepted (boolean), reason (texto), next (texto) e summary (texto curto para continuidade). accepted indica apenas adequação da análise textual, não execução de código.'}
 TEAM_PRESETS={
@@ -53,7 +54,7 @@ def http_error(e):
     # Classify known signals without storing raw provider errors or secrets.
     try:
         obj=json.loads(e.read(65536)); err=obj.get('error',{})
-        detail=(str(err.get('code',''))+' '+str(err.get('type',''))+' '+str(err.get('message',''))).lower()
+        detail=(str(err.get('code',''))+' '+str(err.get('type',''))+' '+str(err.get('message',''))).lower() if isinstance(err,dict) else str(err).lower()
     except (ValueError,AttributeError,OSError): detail=''
     try: delay=max(0,float(e.headers.get('Retry-After','0')))
     except (ValueError,TypeError,AttributeError): delay=0
@@ -62,6 +63,8 @@ def http_error(e):
         return ProviderError('Contexto excedido','context')
     if any(x in detail for x in ('insufficient_quota','credit balance is too low','billing_hard_limit','billing_not_active')):
         return ProviderError('Cota ou créditos esgotados','quota',max(3600,delay))
+    if e.code in (400,404,422) and any(x in detail for x in ('does not support chat','does not support completion','does not support text generation','not a chat model','only supports embeddings','does not support generate','not supported in the v1/responses','not supported for chat completions')):
+        return ProviderError('Modelo incompatível com a geração textual deste adaptador','capability')
     if e.code==400: return ProviderError('HTTP 400: solicitação rejeitada; confira modelo e parâmetros','request')
     if e.code==401: return ProviderError('HTTP 401: credencial inválida ou expirada','auth')
     if e.code==402: return ProviderError('HTTP 402: pagamento ou créditos necessários','quota',max(3600,delay))
@@ -161,7 +164,7 @@ def local_json(url,data=None,timeout=8):
     req=urllib.request.Request(url,data=None if data is None else json.dumps(data).encode(),headers={'Content-Type':'application/json'})
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=timeout) as r: return json.load(r)
-    except urllib.error.HTTPError as e: raise ProviderError(f'HTTP {e.code}') from None
+    except urllib.error.HTTPError as e: raise http_error(e) from None
     except (TimeoutError,urllib.error.URLError) as e:
         if isinstance(e,TimeoutError) or isinstance(getattr(e,'reason',None),TimeoutError): raise ProviderError('Tempo de espera Ollama esgotado; geração pode continuar','uncertain') from None
         raise ProviderError('Conexão Ollama indisponível') from None
@@ -194,20 +197,35 @@ class Providers:
         self.remote_models={p:model_names([self.models[p]]) for p in self.keys}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
-        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.remote_catalog={}; self.text_verified=set(); self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
+        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.remote_catalog={}; self.text_verified=set(); self.evidence=ModelEvidence(); self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
+    def evidence_identity(self,provider,model,endpoint=None,key=None):
+        scope=(endpoint or self.endpoint) if provider=='ollama' else hashlib.sha256((key if key is not None else self.keys.get(provider,'')).encode()).hexdigest()
+        return (provider,scope,model)
+
+    def remember_catalog(self,provider,model,meta,endpoint=None,key=None):
+        # Ignore name heuristics here: persist only explicit modality metadata.
+        stated=capability('unknown-alias',meta)
+        if stated['text_eligible'] is not None:
+            self.evidence.put(self.evidence_identity(provider,model,endpoint,key),'catalog',stated['text_eligible'],stated['category']=='Visão + texto')
+
     def model_capability(self,provider,model,endpoint=None,key=None):
-        if provider=='ollama':
-            endpoint=endpoint or self.endpoint
-            identity=(provider,endpoint,model)
-            meta=self.catalog.get(endpoint,{}).get(model)
-        else:
-            fingerprint=hashlib.sha256((key if key is not None else self.keys.get(provider,'')).encode()).hexdigest()
-            identity=(provider,fingerprint,model)
-            meta=self.remote_catalog.get((provider,fingerprint),{}).get(model)
+        identity=self.evidence_identity(provider,model,endpoint,key)
+        meta=(self.catalog.get(identity[1],{}).get(model) if provider=='ollama'
+              else self.remote_catalog.get((provider,identity[1]),{}).get(model))
         result=capability(model,meta)
+        record=self.evidence.get(identity)
+        # Explicit current incompatibility always takes precedence.
+        if result['text_eligible'] is False:
+            return dict(result,can_test=False)
+        if record:
+            source,eligible,vision,observed=record
+            if not eligible:
+                return dict(text_eligible=False,category='Incompatível confirmado',reason='O adaptador rejeitou geração de texto; faça um novo teste individual após corrigir o modelo.' if source=='rejection' else 'Catálogo anterior declarou capacidade não textual; atualize o catálogo.',can_test=source=='rejection')
+            if result['text_eligible'] is None:
+                result=dict(text_eligible=True,category='Visão + texto' if vision else 'Texto verificado',reason='Evidência de compatibilidade salva (até 7 dias)')
         if result['text_eligible'] is None and identity in self.text_verified:
             result=dict(text_eligible=True,category='Texto verificado',reason='Teste textual bem-sucedido nesta sessão')
-        return result
+        return dict(result,can_test=True)
 
     def selected_models(self,provider):
         return self.local_models if provider=='ollama' else self.remote_models.get(provider,[])
@@ -216,7 +234,9 @@ class Providers:
         fp=hashlib.sha256(key.encode()).hexdigest()
         store=self.remote_catalog.setdefault((provider,fp),{})
         for name,meta in rows:
-            if isinstance(name,str) and name: store[name]=meta
+            if isinstance(name,str) and name:
+                store[name]=meta
+                self.remember_catalog(provider,name,meta,key=key)
         names=sorted(model_names([n for n,_ in rows]),key=str.casefold)
         profiles=[dict(name=n,**self.model_capability(provider,n,key=key)) for n in names if gateway_model_allowed(provider,n)]
         return {'models':[x['name'] for x in profiles if x['text_eligible'] is True],
@@ -256,6 +276,7 @@ class Providers:
                 info=local_json(endpoint+'/api/show',{'model':n},timeout=2)
                 if isinstance(info,dict): self.catalog[endpoint][n]={**self.catalog[endpoint][n],**info}
             except ProviderError: pass
+        for n,meta in self.catalog[endpoint].items(): self.remember_catalog('ollama',n,meta,endpoint)
         selected=list(self.local_models) if endpoint==self.endpoint else []
         confirmed=set(names)
         state='ready' if names else 'empty' if sources else 'unavailable'
@@ -318,7 +339,7 @@ class Providers:
         if not isinstance(name,str) or name not in self.catalog.get(endpoint,{}) and name not in self.local_models:
             raise ValueError('Detecte ou selecione o modelo antes de testar')
         cap=self.model_capability('ollama',name,endpoint)
-        if cap['text_eligible'] is False: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
+        if not cap['can_test']: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
         t=time.monotonic()
         try:
             with generation_slot(30) as waited:
@@ -330,7 +351,10 @@ class Providers:
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if valid else None,'error':''}
         except (ProviderError,OllamaBusy) as e:
             result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
-        if result['ok']: self.text_verified.add(('ollama',endpoint,name))
+            if getattr(e,'kind','')=='capability': self.evidence.put(self.evidence_identity('ollama',name,endpoint),'rejection',False)
+        if result['ok']:
+            self.text_verified.add(('ollama',endpoint,name))
+            self.evidence.put(self.evidence_identity('ollama',name,endpoint),'probe',True,cap['category']=='Visão + texto')
         self.benchmarks[(endpoint,name)]=result
         return result
     def test_remote(self,provider,model,key=''):
@@ -340,7 +364,7 @@ class Providers:
         key=key.strip() or self.keys.get(provider,'')
         if not key: raise ValueError('Cole a chave de API primeiro')
         cap=self.model_capability(provider,model,key=key)
-        if cap['text_eligible'] is False: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
+        if not cap['can_test']: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
         t=time.monotonic()
         try:
             if provider in GATEWAYS:
@@ -356,11 +380,15 @@ class Providers:
                 out=' '.join(x.get('text','') for item in d.get('candidates',[]) for x in item.get('content',{}).get('parts',[]) if not x.get('thought'))
             if not out.strip(): raise ProviderError('Sem resposta textual; confira modelo, quota e configuração')
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'error':''}
-        except ProviderError as e: result={'ok':False,'seconds':round(time.monotonic()-t,2),'error':str(e)}
+        except ProviderError as e:
+            result={'ok':False,'seconds':round(time.monotonic()-t,2),'error':str(e)}
+            if e.kind=='capability': self.evidence.put(self.evidence_identity(provider,model,key=key),'rejection',False)
         # Match the probe to the exact model and key fingerprint before showing it as current.
         self.probes[provider]=dict(result,model=model)
         self.probe_identity[provider]=(model,hashlib.sha256(key.encode()).hexdigest())
-        if result['ok']: self.text_verified.add((provider,self.probe_identity[provider][1],model))
+        if result['ok']:
+            self.text_verified.add((provider,self.probe_identity[provider][1],model))
+            self.evidence.put(self.evidence_identity(provider,model,key=key),'probe',True,cap['category']=='Visão + texto')
         return result
     def candidates(self,p,role,cycle):
         if p!='ollama':
@@ -379,7 +407,11 @@ class Providers:
             return (failed,weight>=3,not x['code'] if any(k in role.casefold() for k in ('técnico','teste','código','especialista')) else False,weight==0,weight,-(b.get('tokens_per_second') or 0))
         return sorted(rotated,key=score)
     def call_model(self,p,model,system,prompt):
-        return self.call(p,system,prompt,model=model)
+        try: return self.call(p,system,prompt,model=model)
+        except ProviderError as e:
+            if e.kind=='capability' and self.model_capability(p,model)['text_eligible'] is not False:
+                self.evidence.put(self.evidence_identity(p,model),'rejection',False)
+            raise
     def call_image_model(self,p,model,system,prompt,images):
         return self.call(p,system,prompt,model=model,images=images)
     def configure(self, data):
@@ -551,6 +583,12 @@ class Engine:
                     self.credential_warning='Não foi possível abrir o cofre existente. Dados protegidos preservados; use o mesmo usuário Windows. Alterações de chaves bloqueadas para evitar perda.'
             elif not self.vault.available:
                 self.credential_warning='Proteção persistente indisponível neste sistema. Chaves ficam somente na sessão.'
+        if isinstance(self.providers,Providers):
+            # Preserve preconfigured fixture/catalog data; persisted evidence loads after credentials.
+            previous=self.providers.evidence
+            self.providers.evidence=ModelEvidence(self.path)
+            for identity,record in previous.records.items():
+                self.providers.evidence.put(identity,record[0],record[1],record[2])
     def configure_providers(self,data):
         if not isinstance(data,dict): raise ValueError('Configuração inválida')
         remember=data.get('remember_models',self.remember_models)
@@ -1083,6 +1121,7 @@ class Engine:
                 result[p]['credential_saved']=p in self.stored_keys and not self.vault_locked
                 result[p]['model_cooldowns']={m:max(0,round(t-time.monotonic())) for (provider,m),t in self.model_cooldowns.items() if provider==p and t>time.monotonic()}
             if hasattr(self.providers,'model_capability'):
+                result['ollama']['evidence_warning']=self.providers.evidence.warning
                 for provider in result:
                     result[provider]['model_capabilities']={n:self.providers.model_capability(provider,n) for n in result[provider]['models'] if n}
             return result
