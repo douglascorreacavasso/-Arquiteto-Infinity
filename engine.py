@@ -17,6 +17,7 @@ TEAM_PRESETS={
     'basico':{}
 }
 MAX_EXTRA_AGENTS=8
+FUSION_WAIT_SECONDS=120
 GATEWAYS={
     'groq':('https://api.groq.com/openai/v1','GROQ_API_KEY'),
     'openrouter':('https://openrouter.ai/api/v1','OPENROUTER_API_KEY'),
@@ -1287,7 +1288,7 @@ class Engine:
             index+=1
             if index>=len(choices):
                 if not deferred_choices: break
-                if wait_until is None: wait_until=time.monotonic()+120
+                if wait_until is None: wait_until=time.monotonic()+FUSION_WAIT_SECONDS
                 if time.monotonic()>=wait_until:
                     failures.append('Provedores ocupados: tempo máximo de espera atingido'); break
                 # No provider lock or database transaction is held while waiting.
@@ -1301,6 +1302,12 @@ class Engine:
             if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
                 failures.append(f'{provider}/{model}: capacidade textual não elegível'); continue
             with self.lock:
+                # Do not wait for a known suspended provider, even if it is busy.
+                if flexible and provider in self.auth_blocked:
+                    failures.append(f'{provider}: credencial suspensa'); continue
+                if flexible and max(self.cooldowns.get(provider,0),self.model_cooldowns.get((provider,model),0))>time.monotonic():
+                    if self.rate_wait.get(provider,0)>time.monotonic(): retry_deadlines.append(self.rate_wait[provider])
+                    failures.append(f'{provider}: cooldown ativo'); continue
                 slot=self.provider_slots.setdefault(provider,threading.Lock())
             # One in-flight generation per provider, shared by all projects.
             with provider_slot(slot,flexible) as acquired:
