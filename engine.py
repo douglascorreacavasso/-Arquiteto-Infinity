@@ -1366,7 +1366,12 @@ class Engine:
             c.executemany('INSERT INTO attempt_feedback(attempt,feedback) VALUES(?,?)',[(aid,x['id']) for x in feedback])
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
             previous=c.execute("SELECT id,reason,status,cycle,goal_revision,retry_after,checkpoint_key,checkpoint_audit FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
+            rejected=[]
+            if previous and previous['status']=='Rejeitado' and previous['cycle']==n and previous['goal_revision']==p['goal_revision']:
+                rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
             scope={k:p[k] for k in ('id','goal','goal_revision','target','done','summary','remote','free_only','parallel_experts','archive_recall','adaptive_routing','repo_url')}
+            scope['checkpoint_schema']=1
+            scope['corrective_context']=[dict(x) for x in rejected]
             scope['agents']=[dict(x) for x in c.execute('SELECT role,instructions,preferred_model FROM agents WHERE project=? ORDER BY rowid',(pid,))]
             scope['feedback']=[dict(x) for x in feedback]
             scope['images']=[(x['id'],x['image_sha']) for x in images]
@@ -1375,9 +1380,6 @@ class Engine:
             saved=self._restore_checkpoint(c,p,aid,previous,key,roles)
             audit=previous['checkpoint_audit'] if saved else (previous['reason'] if previous else 'nenhuma')
             c.execute('UPDATE attempts SET checkpoint_key=?,checkpoint_audit=? WHERE id=?',(key,audit or '',aid))
-            rejected=[]
-            if previous and previous['status']=='Rejeitado' and previous['cycle']==n and previous['goal_revision']==p['goal_revision']:
-                rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
         base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {audit}'
         base+=f'\nRevisão do objetivo: {p["goal_revision"]}. O objetivo atual prevalece sobre memória de revisões antigas. Produza um avanço textual específico e verificável, não apenas uma nova lista de planos. Separe proposta de evidência real; não declare inspeção de código ou execução de testes sem evidência. Indique explicitamente bloqueios e dados faltantes.'
         if feedback:
