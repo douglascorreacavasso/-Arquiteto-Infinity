@@ -66,3 +66,24 @@ class DeliveryTests(unittest.TestCase):
         p=self.e.create('X','Y',2); self.assertTrue(self.e.cycle(p))
         with self.e.db() as c: c.execute('UPDATE projects SET done=2 WHERE id=?',(p,))
         with self.assertRaisesRegex(ValueError,'Contador'): create_delivery(self.e,p,self.root/'out')
+
+    def test_eight_accepted_cycles_then_invalid_review_exports(self):
+        p=self.e.create('X','Y',50,team='software')
+        for _ in range(8): self.assertTrue(self.e.cycle(p))
+        original=self.fake.call
+        def broken(provider,system,prompt):
+            if 'Responda somente JSON' in system: return '{"accepted":'
+            return original(provider,system,prompt)
+        self.fake.call=broken
+        self.assertFalse(self.e.cycle(p))
+        self.assertEqual(self.e.detail(p)['project']['done'],8)
+        report=self.e.export(p)
+        self.assertIn('8/50',report)
+        self.assertIn('Ciclo 9 |',report)
+        self.assertIn('Parecer inválido',report)
+        result=create_delivery(self.e,p,self.root/'out')
+        self.assertEqual(result['accepted_cycles'],8)
+        self.assertFalse(result['target_reached'])
+        with zipfile.ZipFile(result['path']) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(len(z.read('ciclos.jsonl').splitlines()),8)
