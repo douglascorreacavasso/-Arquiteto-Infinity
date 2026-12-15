@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from ollama_guard import generation_slot, OllamaBusy
 from credential_vault import WindowsVault, VaultError
+from model_capabilities import capability
 
 ROLES={'Planejador':'Transforme o objetivo em uma próxima tarefa específica e critérios verificáveis.', 'Especialista':'Execute a análise intelectual solicitada. Produza uma contribuição concreta, não alegue testes ou alterações externas não realizadas.', 'Revisor':'Revise criticamente a contribuição, inclusive lacunas e contradições. Responda somente JSON com accepted (boolean), reason (texto), next (texto) e summary (texto curto para continuidade). accepted indica apenas adequação da análise textual, não execução de código.'}
 TEAM_PRESETS={
@@ -35,6 +36,7 @@ def gateway_response(provider,model,key,system,prompt,max_tokens=4096):
     payload={'model':model,'messages':[{'role':'system','content':system},{'role':'user','content':prompt}],'stream':False,'max_tokens':max_tokens}
     if provider=='openrouter':
         payload['provider']={'allow_fallbacks':False,'max_price':{'prompt':0,'completion':0}}
+        payload['modalities']=['text']
     d=response_object(request_json(url,payload,{'Authorization':'Bearer '+key}))
     if d.get('error'): raise ProviderError('Gateway devolveu erro de geração','malformed')
     choices=response_items(d,'choices')
@@ -192,7 +194,35 @@ class Providers:
         self.remote_models={p:model_names([self.models[p]]) for p in self.keys}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
-        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
+        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.remote_catalog={}; self.text_verified=set(); self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
+    def model_capability(self,provider,model,endpoint=None,key=None):
+        if provider=='ollama':
+            endpoint=endpoint or self.endpoint
+            identity=(provider,endpoint,model)
+            meta=self.catalog.get(endpoint,{}).get(model)
+        else:
+            fingerprint=hashlib.sha256((key if key is not None else self.keys.get(provider,'')).encode()).hexdigest()
+            identity=(provider,fingerprint,model)
+            meta=self.remote_catalog.get((provider,fingerprint),{}).get(model)
+        result=capability(model,meta)
+        if result['text_eligible'] is None and identity in self.text_verified:
+            result=dict(text_eligible=True,category='Texto verificado',reason='Teste textual bem-sucedido nesta sessão')
+        return result
+
+    def selected_models(self,provider):
+        return self.local_models if provider=='ollama' else self.remote_models.get(provider,[])
+
+    def _remote_result(self,provider,key,rows,note):
+        fp=hashlib.sha256(key.encode()).hexdigest()
+        store=self.remote_catalog.setdefault((provider,fp),{})
+        for name,meta in rows:
+            if isinstance(name,str) and name: store[name]=meta
+        names=sorted(model_names([n for n,_ in rows]),key=str.casefold)
+        profiles=[dict(name=n,**self.model_capability(provider,n,key=key)) for n in names if gateway_model_allowed(provider,n)]
+        return {'models':[x['name'] for x in profiles if x['text_eligible'] is True],
+                'profiles':profiles,'excluded':[x for x in profiles if x['text_eligible'] is not True],
+                'note':note+' Apenas modelos de conversa elegíveis são oferecidos na seleção em lote.'}
+
     def discover_local(self,endpoint=None):
         endpoint=local_endpoint(endpoint or self.endpoint)
         found=[]; sources={}; diagnostics=[]; metadata={}; origins={}
@@ -221,6 +251,11 @@ class Providers:
         names=sorted(model_names(found),key=str.casefold)
         # Replace each endpoint snapshot. CLI-only entries are eligible for benchmarks.
         self.catalog[endpoint]={n:metadata.get(n,{}) for n in names}
+        for n in [n for n in names if self.model_capability('ollama',n,endpoint)['text_eligible'] is None][:12]:
+            try:
+                info=local_json(endpoint+'/api/show',{'model':n},timeout=2)
+                if isinstance(info,dict): self.catalog[endpoint][n]={**self.catalog[endpoint][n],**info}
+            except ProviderError: pass
         selected=list(self.local_models) if endpoint==self.endpoint else []
         confirmed=set(names)
         state='ready' if names else 'empty' if sources else 'unavailable'
@@ -237,8 +272,7 @@ class Providers:
         if provider in GATEWAYS:
             if provider=='zai': return {'models':[],'note':'Informe manualmente o identificador da documentação Z.AI; catálogo não presumido.'}
             data=response_object(request_json(GATEWAYS[provider][0]+'/models',headers={'Authorization':'Bearer '+key}))
-            names=model_names([x.get('id') for x in response_items(data,'data')])
-            return {'models':sorted([n for n in names if gateway_model_allowed(provider,n)],key=str.casefold),'note':'Catálogo não comprova gratuidade, saldo ou compatibilidade. OpenRouter limitado às rotas gratuitas.'}
+            return self._remote_result(provider,key,[(x.get('id'),x) for x in response_items(data,'data')],'Catálogo não comprova gratuidade ou saldo. OpenRouter limitado às rotas gratuitas.')
         if provider=='claude':
             names=[]; cursor=''
             for _ in range(20):
@@ -251,37 +285,39 @@ class Providers:
                 if not isinstance(nxt,str) or not nxt or nxt==cursor: raise ProviderError('Paginação Claude inválida')
                 cursor=nxt
             else: raise ProviderError('Catálogo excedeu o limite de páginas')
-            return {'models':sorted(model_names(names),key=str.casefold),'note':'Modelos da API Claude Console; listagem não comprova saldo ou inferência.'}
+            return self._remote_result(provider,key,[(n,{}) for n in model_names(names)],'Catálogo Claude; listagem não comprova saldo ou inferência.')
         if provider=='openai':
             data=request_json('https://api.openai.com/v1/models',headers={'Authorization':'Bearer '+key})
             if not isinstance(data,dict) or not isinstance(data.get('data'),list): raise ProviderError('Catálogo inválido')
             names=model_names([x.get('id') for x in data['data'] if isinstance(x,dict)])
             # GPT family and ChatGPT aliases; listing does not guarantee Responses compatibility.
-            return {'models':sorted([n for n in names if n.startswith(('gpt-','chatgpt-','chat-','o1','o3','o4'))],key=str.casefold),'note':'Catálogo autorizado. A listagem não garante compatibilidade com Responses API, saldo ou acesso à geração.'}
-        names=[]; page=''; seen=set()
+            return self._remote_result(provider,key,[(x.get('id'),x) for x in data['data'] if isinstance(x,dict)],'Catálogo autorizado. A listagem não garante compatibilidade com Responses API ou saldo.')
+        rows=[]; page=''; seen=set()
         for _ in range(20):
             url='https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'
             if page: url+='&pageToken='+urllib.parse.quote(page,safe='')
             data=request_json(url,headers={'x-goog-api-key':key})
             if not isinstance(data,dict) or not isinstance(data.get('models',[]),list): raise ProviderError('Catálogo inválido')
-            names.extend(x.get('name','').removeprefix('models/') for x in data.get('models',[]) if isinstance(x,dict) and isinstance(x.get('name'),str) and 'generateContent' in x.get('supportedGenerationMethods',[]))
+            rows.extend((x['name'].removeprefix('models/'),x) for x in data.get('models',[]) if isinstance(x,dict) and isinstance(x.get('name'),str) and 'generateContent' in x.get('supportedGenerationMethods',[]))
             page=data.get('nextPageToken','')
             if not page: break
             if not isinstance(page,str) or page in seen: raise ProviderError('Paginação do catálogo inválida')
             seen.add(page)
         else: raise ProviderError('Catálogo excedeu o limite de páginas')
-        return {'models':sorted(model_names(names),key=str.casefold),'note':'Modelos que anunciam generateContent. A listagem não garante saldo ou acesso à geração.'}
+        return self._remote_result(provider,key,rows,'Modelos que anunciam generateContent. A listagem não garante saldo ou acesso à geração.')
 
     def profile(self,name,endpoint=None):
         endpoint=endpoint or self.endpoint
         result=local_profile(name,self.catalog.get(endpoint,{}).get(name))
+        result.update(self.model_capability('ollama',name,endpoint))
         result['benchmark']=self.benchmarks.get((endpoint,name))
         return result
     def benchmark_local(self,name,endpoint=None):
         endpoint=local_endpoint(endpoint or self.endpoint)
         if not isinstance(name,str) or name not in self.catalog.get(endpoint,{}) and name not in self.local_models:
             raise ValueError('Detecte ou selecione o modelo antes de testar')
-        if self.profile(name,endpoint)['embedding']: raise ValueError('Modelo de embeddings não gera conversa')
+        cap=self.model_capability('ollama',name,endpoint)
+        if cap['text_eligible'] is False: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
         t=time.monotonic()
         try:
             with generation_slot(30) as waited:
@@ -293,6 +329,7 @@ class Providers:
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if valid else None,'error':''}
         except (ProviderError,OllamaBusy) as e:
             result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
+        if result['ok']: self.text_verified.add(('ollama',endpoint,name))
         self.benchmarks[(endpoint,name)]=result
         return result
     def test_remote(self,provider,model,key=''):
@@ -301,6 +338,8 @@ class Providers:
         if not isinstance(key,str) or len(key)>4096: raise ValueError('Chave inválida')
         key=key.strip() or self.keys.get(provider,'')
         if not key: raise ValueError('Cole a chave de API primeiro')
+        cap=self.model_capability(provider,model,key=key)
+        if cap['text_eligible'] is False: raise ValueError('Modelo excluído: '+cap['category']+' — '+cap['reason'])
         t=time.monotonic()
         try:
             if provider in GATEWAYS:
@@ -320,13 +359,14 @@ class Providers:
         # Match the probe to the exact model and key fingerprint before showing it as current.
         self.probes[provider]=dict(result,model=model)
         self.probe_identity[provider]=(model,hashlib.sha256(key.encode()).hexdigest())
+        if result['ok']: self.text_verified.add((provider,self.probe_identity[provider][1],model))
         return result
     def candidates(self,p,role,cycle):
         if p!='ollama':
-            pool=self.remote_models.get(p,[]) if self.available(p) else []
+            pool=[n for n in self.remote_models.get(p,[]) if self.model_capability(p,n)['text_eligible'] is True] if self.available(p) else []
             offset=cycle%len(pool) if pool else 0
             return pool[offset:]+pool[:offset]
-        pool=[n for n in self.local_models if not self.profile(n)['embedding']]
+        pool=[n for n in self.local_models if self.model_capability('ollama',n)['text_eligible'] is True]
         if not pool: return []
         offset=({'Planejador':0,'Especialista':1,'Revisor':2}.get(role,1)+cycle)%len(pool)
         rotated=pool[offset:]+pool[:offset]
@@ -386,6 +426,8 @@ class Providers:
     def call(self,p,system,prompt,model=None,images=None):
         model=model or self.models[p]
         if not self.available(p): raise ProviderError('Modelo ou credencial não configurado')
+        cap=self.model_capability(p,model)
+        if cap['text_eligible'] is False: raise ProviderError('Modelo incompatível: '+cap['category'],'capability')
         images=images or []
         if p=='ollama':
             user={'role':'user','content':prompt}
@@ -814,6 +856,10 @@ class Engine:
                 elif self.cooldowns.get(provider,0)>now: reason='Provedor em espera'
                 if reason:
                     excluded.append({'provider':provider,'reason':reason}); continue
+                if hasattr(self.providers,'model_capability'):
+                    for model in self.providers.selected_models(provider):
+                        cap=self.providers.model_capability(provider,model)
+                        if cap['text_eligible'] is not True: excluded.append({'provider':provider,'model':model,'reason':cap['category']+' — '+cap['reason']})
                 candidates=self.providers.candidates(provider,'Planejador',p['done']) if hasattr(self.providers,'candidates') else [self.providers.models[provider]]
                 for model in candidates:
                     if p['free_only'] and provider=='openrouter' and not gateway_model_allowed(provider,model):
@@ -1031,6 +1077,9 @@ class Engine:
                 result[p]['credential_present']=bool(getattr(self.providers,'keys',{}).get(p))
                 result[p]['credential_saved']=p in self.stored_keys and not self.vault_locked
                 result[p]['model_cooldowns']={m:max(0,round(t-time.monotonic())) for (provider,m),t in self.model_cooldowns.items() if provider==p and t>time.monotonic()}
+            if hasattr(self.providers,'model_capability'):
+                for provider in result:
+                    result[provider]['model_capabilities']={n:self.providers.model_capability(provider,n) for n in result[provider]['models'] if n}
             return result
 
     def _answer(self,p,aid,role,context,used=None,images=None):
@@ -1075,9 +1124,12 @@ class Engine:
             if not choices: raise ProviderError('Selecione um modelo com visão ou autorize um provedor multimodal; a imagem não foi analisada')
             image_note='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
             context+=image_note; base_context+=image_note
+        if not choices: raise ProviderError('Nenhum modelo de conversa textual elegível; revise o catálogo ou teste um modelo individualmente','capability')
         renewed=False; skip_local=False; review_retried=False
         for index,(provider,model) in enumerate(choices):
             if provider=='ollama' and skip_local: continue
+            if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
+                failures.append(f'{provider}/{model}: capacidade textual não elegível'); continue
             with self.lock:
                 slot=self.provider_slots.setdefault(provider,threading.Lock())
             # One in-flight generation per provider, shared by all projects.
