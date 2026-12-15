@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.13.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.14.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
 
@@ -78,3 +78,6 @@ Contexto excedido: arquiva a sessão local e tenta novamente uma vez sem o hist�
 
 ## Estabilidade local compartilhada (0.13.0)
 BIM e Infinity usam a mesma trava cooperativa de geração Ollama por usuário, em LocalAppData/InfinityBIM/ollama-generation.lock (Linux: ~/.local/share). Chamadas de texto do Infinity, benchmarks e chamadas de conversa do Maestro/provedores BIM passam pela trava; espera máxima de 30 segundos, dentro do prazo da chamada. Retenção solicitada de dois minutos. Não mede VRAM, não descarrega modelos de terceiros e não abrange todos os motores do BIM. Se a requisição expirar, não se garante o cancelamento no Ollama; o Infinity não tenta outro modelo local imediatamente no mesmo papel. Respostas de envelopes inválidos são classificadas como falha recuperável e auditada; nunca como ciclo aceito. Outros provedores só são elegíveis mediante autorização do projeto. Testes com fixtures e processos reais para a trava; homologação de GPU/modelos reais pendente.
+
+## Recuperação do revisor e exportação (0.14.0)
+O parecer é validado antes de marcar a chamada como respondida. JSON inválido aciona os demais candidatos elegíveis e uma retentativa de formato limitada por papel, sem refazer planejamento ou contribuições já recebidas na tentativa. Nenhum parecer inválido é tratado como aprovação. Se todos falharem, o ciclo não avança. O relatório completo continua disponível inclusive para projetos bloqueados, e o pacote ZIP contém somente os ciclos aceitos. A interface exibe confirmação ou falha persistente, caminho de gravação, botões de abertura de pastas e cópia da auditoria ou relatório completo. Os caminhos ficam em %LOCALAPPDATA%/ArquitetoInfinity/exports e /deliveries. A abertura de pastas e clipboard precisam de validação visual Windows.
