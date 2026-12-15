@@ -1,7 +1,7 @@
 import os, sys, tempfile, subprocess, time, unittest
 from pathlib import Path
 root=Path(__file__).resolve().parent
-module_dir=root/'bat' if (root/'bat'/'ollama_guard.py').exists() else root.parent
+module_dir=root.parent/'programa'/'nucleo'
 sys.path.insert(0,str(module_dir))
 from ollama_guard import generation_slot, OllamaBusy
 
