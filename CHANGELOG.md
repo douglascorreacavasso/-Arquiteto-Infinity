@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.18.0 — Objetivo editável e controle de repetição
+- Editor do texto original com revisão persistente, inclusive durante execução; histórico preservado e revisão vinculada a cada tentativa.
+- Revisor orientado a exigir novidade e distinguir propostas de evidências. Rejeição conservadora de quase duplicatas longas na mesma revisão.
+- HTTP 400 remoto suspende somente o modelo por cinco minutos, evitando repetição de chamadas inválidas. Relatório consistente com identificador do modelo e revisão.
+- Cinco testes adicionais de edição, persistência, concorrência lógica, repetição e recuperação.
+
 ## 0.17.0 — Cofre persistente de credenciais
 - Proteção DPAPI do Windows no banco local, gravação atômica junto às preferências, recuperação automática após reinício e atualização.
 - Campos vazios preservam a chave existente; substituição e remoção seletivas, indicador salvo sem revelar segredo. Modelos lembrados por padrão.
