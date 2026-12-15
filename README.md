@@ -1,6 +1,6 @@
-# ∞ Arquiteto Infinity — v0.15.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.16.0 (MVP experimental)
 
-Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra GPT, Gemini e Ollama sem Codex obrigatório.
+Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty e Z.AI sem Codex obrigatório.
 
 ## Instalação Windows
 O instalador oficial é `ArquitetoInfinity-Setup.exe` na raiz do repositório, publicado pelo workflow Windows somente após compilação e testes. Quando disponível, baixe e execute: assistente em português, instalação por usuário, menu Iniciar, atalho opcional na área de trabalho e desinstalação pelo Windows. Não exige Python instalado. Se WebView2 não estiver presente, o instalador usa o bootstrapper Microsoft (internet necessária). Ollama permanece separado e opcional.
@@ -84,3 +84,6 @@ O parecer é validado antes de marcar a chamada como respondida. JSON inválido 
 
 ## Preferências locais dos motores (0.15.0)
 Em Motores de IA, marque Lembrar seleção e endereço dos motores neste computador e aplique. Somente endereço Ollama, identificadores selecionados e roteamento automático são salvos no SQLite local. Chaves continuam em memória ou variáveis de ambiente; não são gravadas, e campos de senha são limpos ao fechar o diálogo. Desmarcar e aplicar remove a configuração persistida. Alterar o endereço invalida o catálogo visível anterior; modelos selecionados precisam de nova conferência. O catálogo remoto não escolhe automaticamente um modelo dentre várias opções.
+
+## 0.16.0 — Novos provedores e modo gratuito conservador
+Em Motores de IA, abra Provedores adicionais, obtenha sua chave, consulte o catálogo (Z.AI: informe o identificador manualmente), teste e aplique. Cada provedor aceita até 32 IDs. Nenhuma credencial é gravada nas preferências. Os gateways adicionais suportam texto nesta versão. Os modelos selecionados aparecem na rede; a ordem dos novos provedores gira por ciclo aceito, e a revisão procura um provedor distinto quando elegível. Não há criação ou fusão real de subequipes concorrentes. OpenRouter aceita somente IDs :free e openrouter/free, com max_price de entrada/saída zero solicitado à API; a disponibilidade depende do serviço. A auditoria registra o ID solicitado, não necessariamente o modelo subjacente de um roteador. O modo gratuito conservador, por projeto, admite somente Ollama e, se remoto autorizado, OpenRouter free. Exclui os demais provedores por não garantir preços/cotas. Não substitui os limites de gastos no portal. HTTP 401 suspende o provedor na sessão até alteração de chave ou reinício; HTTP 402 aciona espera por cota. As chaves e a inferência reais ainda exigem teste local.
