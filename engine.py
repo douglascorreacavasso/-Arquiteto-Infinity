@@ -895,6 +895,7 @@ class Engine:
                 result[p]['probe']=getattr(self.providers,'probes',{}).get(p) if identity==current else None
                 result[p]['credential_present']=bool(getattr(self.providers,'keys',{}).get(p))
                 result[p]['credential_saved']=p in self.stored_keys and not self.vault_locked
+                result[p]['model_cooldowns']={m:max(0,round(t-time.monotonic())) for (provider,m),t in self.model_cooldowns.items() if provider==p and t>time.monotonic()}
             return result
 
     def _answer(self,p,aid,role,context,used=None,images=None):
@@ -1049,6 +1050,7 @@ class Engine:
             return False
     def export(self,pid):
         with self.db() as c:
+            c.execute('BEGIN')
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
             lines=[f'# {p["name"]} — relatório de execução',f'Objetivo: {p["goal"]}',f'Ciclos textuais aceitos: {p["done"]}/{p["target"]}',f'Estado: {p["status"]}', 'A aceitação por IA não certifica testes, implementação ou veracidade factual.']
@@ -1066,8 +1068,8 @@ class Engine:
                 lines.append(f"Pedido {f['id']} | a partir do ciclo {f['effective_cycle']} | {f['body']} | imagem {f['image_name']} | SHA-256 {f['image_sha']}")
             lines += [f"Chamadas reservadas: {p['calls_reserved']} / {p['call_limit'] or 'sem teto local'}", 'Reservas incluem falhas e interrupções; não equivalem a tokens ou custo monetário.']
             lines += ['## Auditoria de chamadas (inclui falhas)', 'Sessões locais independentes; não correspondem a chats da interface dos provedores.']
-            for call in c.execute('SELECT id,attempt,session,role,provider,status,error FROM provider_calls WHERE project=? ORDER BY id',(pid,)):
-                lines.append(f"Chamada {call['id']} | tentativa {call['attempt']} | sessão {call['session']} | {call['role']} | {call['provider']} | {call['status']} | {call['error']}")
+            for call in c.execute('SELECT id,attempt,session,role,provider,model,status,error FROM provider_calls WHERE project=? ORDER BY id',(pid,)):
+                lines.append(f"Chamada {call['id']} | tentativa {call['attempt']} | sessão {call['session']} | {call['role']} | {call['provider']} | {call['status']} | {call['error']} | modelo: {call['model']}")
             lines += ['## Estratégias de roteamento local (planejador)', 'Taxa de resposta e latência não medem qualidade intelectual.']
             for decision in c.execute('SELECT attempt,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id',(pid,)):
                 lines.append(f" Tentativa {decision['attempt']} | {decision['policy']} | {decision['candidates']} | {decision['evidence']}")
