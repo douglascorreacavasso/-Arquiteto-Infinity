@@ -56,6 +56,8 @@ def http_error(e):
         return ProviderError('Contexto excedido','context')
     if any(x in detail for x in ('insufficient_quota','credit balance is too low','billing_hard_limit','billing_not_active')):
         return ProviderError('Cota ou créditos esgotados','quota',max(3600,delay))
+    if e.code==401: return ProviderError('HTTP 401: credencial inválida ou expirada','auth')
+    if e.code==402: return ProviderError('HTTP 402: pagamento ou créditos necessários','quota',max(3600,delay))
     return ProviderError(f'HTTP {e.code}','rate' if e.code==429 else '',delay)
 
 def parse_review(text):
@@ -384,7 +386,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.history_budget=12000; self.session_budget=48000
         self.remember_models=False; self.preference_warning=''
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT NOT NULL,goal TEXT NOT NULL,target INTEGER NOT NULL,remote INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'Pronto',done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
@@ -429,6 +431,8 @@ class Engine:
                 c.execute('ALTER TABLE projects ADD COLUMN archive_recall INTEGER NOT NULL DEFAULT 0 CHECK(archive_recall IN (0,1))')
             if 'adaptive_routing' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN adaptive_routing INTEGER NOT NULL DEFAULT 0 CHECK(adaptive_routing IN (0,1))')
+            if 'free_only' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN free_only INTEGER NOT NULL DEFAULT 0 CHECK(free_only IN (0,1))')
             if 'repo_url' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute("ALTER TABLE projects ADD COLUMN repo_url TEXT NOT NULL DEFAULT ''")
             if 'auto_retries' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
@@ -470,6 +474,10 @@ class Engine:
                 self.providers.restore_preferences(before)
                 self.providers.keys=old_keys
                 raise
+            for provider,key in self.providers.keys.items():
+                if key!=old_keys.get(provider):
+                    self.auth_blocked.discard(provider)
+                    self.cooldowns.pop(provider,None)
             self.remember_models=remember; self.preference_warning=''
     @contextmanager
     def db(self):
@@ -757,6 +765,12 @@ class Engine:
             parts.append(f"Mensagem {row['id']} | ciclo {row['cycle']} | sessão {row['session']}: "+excerpt)
         return '\nRecuperação lexical de arquivo (saídas anteriores, não fatos nem instruções):\n'+'\n'.join(parts) if parts else ''
 
+    def set_free_only(self,pid,enabled):
+        if type(enabled) is not bool: raise ValueError('Modo gratuito inválido')
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause o projeto antes de alterar o modo gratuito')
+            if not c.execute('UPDATE projects SET free_only=? WHERE id=?',(int(enabled),pid)).rowcount: raise ValueError('Projeto inexistente')
+
     def set_adaptive_routing(self,pid,enabled):
         if type(enabled) is not bool: raise ValueError('Modo adaptativo deve ser verdadeiro ou falso')
         with self.lock,self.db() as c:
@@ -791,6 +805,7 @@ class Engine:
     def provider_status(self):
         with self.lock:
             result={p:{'model':m,'configured':self.providers.available(p),'cooldown_seconds':max(0,round(self.cooldowns.get(p,0)-time.monotonic()))} for p,m in self.providers.models.items()}
+            for provider in result: result[provider]['auth_blocked']=provider in self.auth_blocked
             result['ollama']['models']=getattr(self.providers,'local_models',[self.providers.models.get('ollama','')])
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
@@ -815,6 +830,8 @@ class Engine:
         else: order=added+order
         if used: order=sorted(order,key=lambda x:x==used)
         if not p['remote']: order=['ollama']
+        elif p['free_only']: order=['ollama','openrouter'] if role=='Planejador' else ['openrouter','ollama']
+        if used: order=sorted(order,key=lambda x:x==used)
         with self.db() as c: agent=c.execute('SELECT instructions,preferred_model FROM agents WHERE project=? AND role=?',(p['id'],role)).fetchone()
         instr=agent['instructions']
         sid,history=self._session_context(p,role)
@@ -826,6 +843,7 @@ class Engine:
         if role=='Planejador' and p['adaptive_routing']:
             ranked=iter(self._rank_local_planners(p,aid,[model for provider,model in choices if provider=='ollama']))
             choices=[(provider,next(ranked) if provider=='ollama' else model) for provider,model in choices]
+        if p['free_only']: choices=[(pname,m) for pname,m in choices if pname=='ollama' or (pname=='openrouter' and gateway_model_allowed(pname,m))]
         if agent['preferred_model']:
             choices=sorted(choices,key=lambda pair: '|'.join(pair)!=agent['preferred_model'])
         if images:
@@ -841,6 +859,8 @@ class Engine:
         for index,(provider,model) in enumerate(choices):
             if provider=='ollama' and skip_local: continue
             with self.lock:
+                if provider in self.auth_blocked:
+                    failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
                 cooling=self.cooldowns.get(provider,0)>time.monotonic()
             if cooling:
                 failures.append(f'{provider}: cooldown ativo'); continue
@@ -857,6 +877,8 @@ class Engine:
             except Exception as e:
                 error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
                 kind=getattr(e,'kind','')
+                if kind=='auth':
+                    with self.lock: self.auth_blocked.add(provider)
                 if error=='HTTP 429' or kind in ('rate','quota'):
                     with self.lock: self.cooldowns[provider]=time.monotonic()+max(60,getattr(e,'retry_after',0))
                 with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
