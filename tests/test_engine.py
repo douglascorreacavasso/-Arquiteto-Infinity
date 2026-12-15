@@ -572,4 +572,83 @@ class Test(unittest.TestCase):
         d=self.e.detail(p)
         self.assertEqual(d['project']['calls_reserved'],3)
         self.assertEqual(d['project']['done'],0)
+    def test_new_gateway_catalog_and_chat_contract(self):
+        from unittest.mock import patch
+        from engine import Providers,GATEWAYS
+        p=Providers()
+        for provider,(base,_) in GATEWAYS.items():
+            model='example/model:free' if provider=='openrouter' else 'example-model'
+            p.configure({'remote_models':{provider:[model]},'keys':{provider:'fixture-secret'}})
+            with self.subTest(provider=provider),patch('engine.request_json',return_value={'choices':[{'finish_reason':'stop','message':{'content':'OK'}}]}) as req:
+                self.assertEqual(p.call_model(provider,model,'system','prompt'),'OK')
+                self.assertEqual(req.call_args.args[0],base+'/chat/completions')
+                self.assertEqual(req.call_args.args[2]['Authorization'],'Bearer fixture-secret')
+                self.assertEqual(req.call_args.args[1]['model'],model)
+                if provider=='openrouter':
+                    self.assertEqual(req.call_args.args[1]['provider']['max_price'],{'prompt':0,'completion':0})
+            if provider!='zai':
+                with patch('engine.request_json',return_value={'data':[{'id':model},{'id':'paid-model'}]}) as req:
+                    self.assertIn(model,p.discover_remote(provider)['models'])
+                    self.assertEqual(req.call_args.args[0],base+'/models')
+                    if provider=='openrouter': self.assertNotIn('paid-model',p.discover_remote(provider)['models'])
+            else:
+                self.assertEqual(p.discover_remote(provider)['models'],[])
+
+    def test_openrouter_rejects_paid_and_truncated_results(self):
+        from unittest.mock import patch
+        from engine import Providers,gateway_response
+        p=Providers()
+        with self.assertRaises(ValueError): p.configure({'remote_models':{'openrouter':['paid-model']}})
+        with patch('engine.request_json') as req:
+            with self.assertRaises(ProviderError): gateway_response('openrouter','paid-model','key','s','p')
+            req.assert_not_called()
+        with patch('engine.request_json',return_value={'choices':[{'finish_reason':'length','message':{'content':'partial'}}]}):
+            with self.assertRaises(ProviderError): gateway_response('openrouter','openrouter/free','key','s','p')
+
+    def test_gateway_rotation_and_local_privacy(self):
+        self.fake.models=dict(self.fake.models,groq='fixture',kilo='fixture')
+        p=self.make(True,target=2)
+        self.assertTrue(self.e.cycle(p))
+        self.assertTrue(self.e.cycle(p))
+        messages=self.e.detail(p)['messages']
+        specialists=[m['provider'] for m in messages if m['role']=='Especialista']
+        self.assertEqual(specialists,['groq','kilo'])
+        q=self.make(target=1)
+        self.fake.calls.clear()
+        self.assertTrue(self.e.cycle(q))
+        self.assertEqual(self.fake.calls,['ollama']*3)
+
+    def test_free_only_disallows_other_providers_even_preferred(self):
+        self.fake.models=dict(self.fake.models,groq='fixture',openrouter='openrouter/free')
+        p=self.make(True,target=1)
+        self.e.set_free_only(p,True)
+        self.e.set_agent(p,'Especialista','Análise','groq|fixture')
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(set(self.fake.calls),{'ollama','openrouter'})
+        self.assertEqual(self.e.detail(p)['project']['free_only'],1)
+        q=self.make()
+        self.assertEqual(self.e.detail(q)['project']['free_only'],0)
+
+    def test_invalid_credential_is_not_retried_in_other_roles_or_cycles(self):
+        p=self.make(True,target=2)
+        original=self.fake.call
+        def call(provider,system,prompt):
+            if provider=='openai':
+                self.fake.calls.append(provider)
+                raise ProviderError('HTTP 401','auth')
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(self.fake.calls.count('openai'),1)
+        self.assertTrue(self.e.provider_status()['openai']['auth_blocked'])
+
+    def test_old_model_preferences_migrate_with_new_providers(self):
+        from engine import Providers
+        p=Providers()
+        p.restore_preferences({'endpoint':'http://127.0.0.1:11434','local_models':['gemma3:4b'],'remote_models':{'openai':['gpt-test'],'gemini':[],'claude':[]},'auto_local':True})
+        self.assertEqual(p.local_models,['gemma3:4b'])
+        self.assertEqual(p.remote_models['openai'],['gpt-test'])
+        self.assertEqual(p.remote_models['groq'],[])
+        self.assertNotIn('keys',p.preferences())
 if __name__=='__main__': unittest.main()
