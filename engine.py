@@ -4,6 +4,7 @@ import os, sqlite3, json, time, threading, hashlib, urllib.request, urllib.error
 from pathlib import Path
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
+from ollama_guard import generation_slot, OllamaBusy
 
 ROLES={'Planejador':'Transforme o objetivo em uma próxima tarefa específica e critérios verificáveis.', 'Especialista':'Execute a análise intelectual solicitada. Produza uma contribuição concreta, não alegue testes ou alterações externas não realizadas.', 'Revisor':'Revise criticamente a contribuição, inclusive lacunas e contradições. Responda somente JSON com accepted (boolean), reason (texto), next (texto) e summary (texto curto para continuidade). accepted indica apenas adequação da análise textual, não execução de código.'}
 TEAM_PRESETS={
@@ -32,6 +33,32 @@ def http_error(e):
         return ProviderError('Cota ou créditos esgotados','quota',max(3600,delay))
     return ProviderError(f'HTTP {e.code}','rate' if e.code==429 else '',delay)
 
+def response_object(data):
+    if not isinstance(data,dict): raise ProviderError('Resposta do motor em formato inválido','malformed')
+    return data
+
+def response_items(data,key):
+    values=response_object(data).get(key,[])
+    if not isinstance(values,list) or any(not isinstance(x,dict) for x in values):
+        raise ProviderError('Lista de resposta do motor inválida','malformed')
+    return values
+
+def response_text(values):
+    if any(not isinstance(v,str) for v in values): raise ProviderError('Conteúdo textual inválido','malformed')
+    return '\n'.join(values)
+
+def ollama_text(data):
+    d=response_object(data)
+    if d.get('done') is False or d.get('done_reason')=='length':
+        raise ProviderError('Resposta Ollama incompleta','output_limit')
+    return response_object(d.get('message')).get('content','')
+
+def guarded_local_chat(endpoint,payload,timeout=120):
+    try:
+        with generation_slot(min(30,timeout)) as waited:
+            return local_json(endpoint+'/api/chat',payload,timeout=max(1,timeout-waited))
+    except OllamaBusy as e: raise ProviderError(str(e),'busy') from None
+
 def claude_headers(key):
     return {'x-api-key':key,'anthropic-version':'2023-06-01'}
 
@@ -39,9 +66,10 @@ def claude_response(model,key,system,prompt,images=None,max_tokens=4096):
     content=[{'type':'text','text':prompt}]
     content.extend({'type':'image','source':{'type':'base64','media_type':x['image_mime'],'data':base64.b64encode(x['image_data']).decode('ascii')}} for x in (images or []))
     d=request_json('https://api.anthropic.com/v1/messages',{'model':model,'max_tokens':max_tokens,'system':system,'messages':[{'role':'user','content':content}]},claude_headers(key))
+    d=response_object(d)
     if d.get('stop_reason') in ('max_tokens','model_context_window_exceeded'):
         raise ProviderError('Resposta Claude incompleta','context' if d.get('stop_reason')=='model_context_window_exceeded' else 'output_limit')
-    return '\n'.join(x.get('text','') for x in d.get('content',[]) if x.get('type')=='text')
+    return response_text([x.get('text','') for x in response_items(d,'content') if x.get('type')=='text'])
 
 
 def request_json(url, data=None, headers=None):
@@ -78,6 +106,9 @@ def local_json(url,data=None,timeout=8):
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=timeout) as r: return json.load(r)
     except urllib.error.HTTPError as e: raise ProviderError(f'HTTP {e.code}') from None
+    except (TimeoutError,urllib.error.URLError) as e:
+        if isinstance(e,TimeoutError) or isinstance(getattr(e,'reason',None),TimeoutError): raise ProviderError('Tempo de espera Ollama esgotado; geração pode continuar','uncertain') from None
+        raise ProviderError('Conexão Ollama indisponível') from None
     except (OSError,ValueError): raise ProviderError('Servidor local indisponível ou resposta inválida') from None
 
 def model_names(values):
@@ -183,11 +214,12 @@ class Providers:
         if self.profile(name,endpoint)['embedding']: raise ValueError('Modelo de embeddings não gera conversa')
         t=time.monotonic()
         try:
-            d=local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=120)
+            with generation_slot(30) as waited:
+                d=response_object(local_json(endpoint+'/api/generate',{'model':name,'prompt':'Liste três cores simples, separadas por vírgulas.','stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=max(1,120-waited)))
             if not d.get('done') or not isinstance(d.get('response'),str) or not d['response'].strip(): raise ProviderError('Sem resposta textual completa')
             count=d.get('eval_count',0); duration=d.get('eval_duration',0)
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'tokens_per_second':round(count*1e9/duration,2) if duration>0 else None,'error':''}
-        except ProviderError as e:
+        except (ProviderError,OllamaBusy) as e:
             result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
         self.benchmarks[(endpoint,name)]=result
         return result
@@ -273,19 +305,18 @@ class Providers:
         if p=='ollama':
             user={'role':'user','content':prompt}
             if images: user['images']=[base64.b64encode(x['image_data']).decode('ascii') for x in images]
-            d=local_json(self.endpoint+'/api/chat',{'model':model,'stream':False,'messages':[{'role':'system','content':system},user]},timeout=120); out=d.get('message',{}).get('content','')
-            if d.get('done_reason')=='length': raise ProviderError('Resposta Ollama incompleta','output_limit')
+            d=guarded_local_chat(self.endpoint,{'model':model,'stream':False,'keep_alive':'2m','messages':[{'role':'system','content':system},user]},timeout=120); out=ollama_text(d)
         elif p=='claude':
             out=claude_response(model,self.keys[p],system,prompt,images)
         elif p=='openai':
             payload=prompt if not images else [{'role':'user','content':[{'type':'input_text','text':prompt}]+[{'type':'input_image','image_url':'data:'+x['image_mime']+';base64,'+base64.b64encode(x['image_data']).decode('ascii')} for x in images]}]
-            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':payload,'store':False},{'Authorization':'Bearer '+self.keys[p]}); out='\n'.join(c.get('text','') for i in d.get('output',[]) for c in i.get('content',[]) if c.get('type')=='output_text')
-            if d.get('status') not in (None,'completed'): raise ProviderError('Resposta remota incompleta','output_limit' if (d.get('incomplete_details') or {}).get('reason')=='max_output_tokens' else '')
+            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':payload,'store':False},{'Authorization':'Bearer '+self.keys[p]}); d=response_object(d); out=response_text([c.get('text','') for i in response_items(d,'output') for c in response_items(i,'content') if c.get('type')=='output_text'])
+            if d.get('status') not in (None,'completed'): raise ProviderError('Resposta remota incompleta','output_limit' if (d.get('incomplete_details') if isinstance(d.get('incomplete_details'),dict) else {}).get('reason')=='max_output_tokens' else '')
         elif p=='gemini':
             model=urllib.parse.quote(model.removeprefix('models/'),safe='')
             parts=[{'text':prompt}]+[{'inline_data':{'mime_type':x['image_mime'],'data':base64.b64encode(x['image_data']).decode('ascii')}} for x in images]
-            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); out='\n'.join(x.get('text','') for c in d.get('candidates',[]) if c.get('finishReason') in (None,'STOP') for x in c.get('content',{}).get('parts',[]) if not x.get('thought'))
-            if not out.strip() and any(c.get('finishReason')=='MAX_TOKENS' for c in d.get('candidates',[])): raise ProviderError('Resposta Gemini incompleta','output_limit')
+            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); d=response_object(d); out=response_text([x.get('text','') for c in response_items(d,'candidates') if c.get('finishReason') in (None,'STOP') for x in response_items(c.get('content',{}),'parts') if not x.get('thought')])
+            if not out.strip() and any(c.get('finishReason')=='MAX_TOKENS' for c in response_items(d,'candidates')): raise ProviderError('Resposta Gemini incompleta','output_limit')
         else: raise ProviderError('Motor desconhecido')
         if not isinstance(out,str) or not out.strip(): raise ProviderError('Resposta vazia')
         return out.strip()
@@ -709,8 +740,9 @@ class Engine:
             if not choices: raise ProviderError('Selecione um modelo com visão ou autorize um provedor multimodal; a imagem não foi analisada')
             image_note='\nImagens enviadas nesta chamada: '+', '.join(x['image_sha'] for x in images)
             context+=image_note; base_context+=image_note
-        renewed=False
+        renewed=False; skip_local=False
         for index,(provider,model) in enumerate(choices):
+            if provider=='ollama' and skip_local: continue
             with self.lock:
                 cooling=self.cooldowns.get(provider,0)>time.monotonic()
             if cooling:
@@ -731,6 +763,7 @@ class Engine:
                     with self.lock: self.cooldowns[provider]=time.monotonic()+max(60,getattr(e,'retry_after',0))
                 with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
                 if not isinstance(e,ProviderError): raise
+                if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
                 if kind=='context' and not renewed:
                     with self.db() as c:
                         c.execute('UPDATE agent_sessions SET closed=? WHERE id=?',(time.time(),sid))
