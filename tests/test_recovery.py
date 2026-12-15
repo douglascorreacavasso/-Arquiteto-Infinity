@@ -46,6 +46,12 @@ class RecoveryTests(unittest.TestCase):
         d=self.e.detail(p)
         self.assertEqual(d['project']['done'],1)
         self.assertEqual(d['counts'],{'Falhou':1,'Validado':1})
+    def test_available_alternative_does_not_wait(self):
+        p=self.e.create('Projeto','local',1,True)
+        self.e.set_recovery_limit(p,3)
+        self.e.start(p);self.wait(lambda:p not in self.e.active)
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
+        self.assertEqual(self.e.queue_status()['deferred'],[])
     def test_recovery_limit(self):
         p=self.project()
         self.e.start(p);self.wait(lambda:p in self.e.deferred)
