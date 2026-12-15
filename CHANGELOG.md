@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.28.0 — Infinity Git somente leitura
+- Importação explícita de arquivos textuais de HEAD local, com verificação do blob Git, SHA-256 e captura persistente por projeto/tentativa.
+- Consentimento adicional para envio remoto, filtros básicos de segredos e tamanhos, sem execução ou escrita no repositório.
+- Evidência nos prompts, relatório, ZIP e invalidação de checkpoints; seis testes com Git real e inferência simulada.
+- Prazo específico do teste de 50 projetos Windows ampliado, sem remover asserções.
+
 ## 0.27.0 — Infinity Fusion
 - Roteamento flexível opcional por projeto: candidatos ocupados cedem a alternativas livres, com espera limitada e pausa cooperativa.
 - Indicador de ocupação real, sem reservas enquanto aguarda, respeitando autorização, compatibilidade, cotas e modo gratuito.
