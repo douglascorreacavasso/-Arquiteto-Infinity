@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.27.0 — Infinity Fusion
+- Roteamento flexível opcional por projeto: candidatos ocupados cedem a alternativas livres, com espera limitada e pausa cooperativa.
+- Indicador de ocupação real, sem reservas enquanto aguarda, respeitando autorização, compatibilidade, cotas e modo gratuito.
+- Oito testes adicionais de alocação, espera, suspensão, pausa, privacidade e persistência.
+
 ## 0.26.0 — Checkpoint e correção Windows
 - Reaproveita respostas de tentativas com limite temporário quando o contexto permanece idêntico; sempre solicita nova revisão.
 - Proveniência original, sem reservas artificiais de chamadas, sem partículas falsas, verificação no ZIP e histórico.
