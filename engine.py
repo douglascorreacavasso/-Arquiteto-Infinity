@@ -5,6 +5,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from ollama_guard import generation_slot, OllamaBusy
+from credential_vault import WindowsVault, VaultError
 
 ROLES={'Planejador':'Transforme o objetivo em uma próxima tarefa específica e critérios verificáveis.', 'Especialista':'Execute a análise intelectual solicitada. Produza uma contribuição concreta, não alegue testes ou alterações externas não realizadas.', 'Revisor':'Revise criticamente a contribuição, inclusive lacunas e contradições. Responda somente JSON com accepted (boolean), reason (texto), next (texto) e summary (texto curto para continuidade). accepted indica apenas adequação da análise textual, não execução de código.'}
 TEAM_PRESETS={
@@ -385,9 +386,11 @@ class Providers:
         return out.strip()
 
 class Engine:
-    def __init__(self, path, providers=None):
+    def __init__(self, path, providers=None, vault=None):
         self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.history_budget=12000; self.session_budget=48000
-        self.remember_models=False; self.preference_warning=''
+        self.remember_models=True; self.preference_warning=''
+        self.vault=vault if vault is not None else WindowsVault()
+        self.stored_keys={}; self.credential_warning=''; self.vault_locked=False
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT NOT NULL,goal TEXT NOT NULL,target INTEGER NOT NULL,remote INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'Pronto',done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,project INTEGER NOT NULL,cycle INTEGER NOT NULL,status TEXT NOT NULL,started REAL NOT NULL,finished REAL,reason TEXT DEFAULT '',digest TEXT DEFAULT '',FOREIGN KEY(project) REFERENCES projects(id));
@@ -451,10 +454,25 @@ class Engine:
             saved=c.execute('SELECT data FROM motor_preferences WHERE id=1').fetchone()
             if saved and isinstance(self.providers,Providers):
                 try:
-                    self.providers.restore_preferences(json.loads(saved['data']))
-                    self.remember_models=True
+                    data=json.loads(saved['data'])
+                    if data=={'remember_models':False}: self.remember_models=False
+                    else: self.providers.restore_preferences(data); self.remember_models=True
                 except (ValueError,TypeError,AttributeError):
+                    self.remember_models=False
                     self.preference_warning='Preferências locais inválidas; configure novamente. Projetos preservados.'
+            c.execute('CREATE TABLE IF NOT EXISTS motor_credentials(id INTEGER PRIMARY KEY CHECK(id=1), protected BLOB NOT NULL)')
+            saved_keys=c.execute('SELECT protected FROM motor_credentials WHERE id=1').fetchone()
+            if saved_keys and isinstance(self.providers,Providers):
+                try:
+                    restored=json.loads(self.vault.decrypt(saved_keys['protected']))
+                    if not isinstance(restored,dict) or any(not isinstance(p,str) or not isinstance(k,str) or not k or len(k)>4096 for p,k in restored.items()): raise ValueError('Cofre inválido')
+                    self.stored_keys=restored
+                    self.providers.keys.update({p:k for p,k in restored.items() if p in self.providers.keys})
+                except (VaultError,ValueError,TypeError,UnicodeError,OSError):
+                    self.vault_locked=True
+                    self.credential_warning='Não foi possível abrir o cofre existente. Dados protegidos preservados; use o mesmo usuário Windows. Alterações de chaves bloqueadas para evitar perda.'
+            elif not self.vault.available:
+                self.credential_warning='Proteção persistente indisponível neste sistema. Chaves ficam somente na sessão.'
     def configure_providers(self,data):
         if not isinstance(data,dict): raise ValueError('Configuração inválida')
         remember=data.get('remember_models',self.remember_models)
@@ -463,17 +481,35 @@ class Engine:
             if self.active or self.testing: raise ValueError('Pause os projetos e aguarde diagnósticos antes de alterar motores')
             before=self.providers.preferences()
             old_keys=dict(self.providers.keys)
+            incoming=data.get('keys',{}); clear=data.get('clear_keys',[])
+            if not isinstance(incoming,dict) or any(p not in old_keys or not isinstance(k,str) or len(k)>4096 for p,k in incoming.items()): raise ValueError('Credenciais inválidas')
+            if not isinstance(clear,list) or any(not isinstance(p,str) or p not in old_keys for p in clear): raise ValueError('Remoção de credenciais inválida')
+            updates={p:k.strip() for p,k in incoming.items() if k.strip()}
+            if set(updates).intersection(clear): raise ValueError('Escolha substituir ou remover a chave, não ambos')
+            if self.vault_locked and (updates or clear): raise ValueError(self.credential_warning)
+            new_stored=dict(self.stored_keys)
+            new_stored.update(updates)
+            for p in clear: new_stored.pop(p,None)
+            changed=bool(updates or clear)
             try:
-                self.providers.configure(data)
+                self.providers.configure(dict(data,keys=updates))
+                for p in clear: self.providers.keys[p]=''
+                protected=None
+                if changed and self.vault.available and new_stored:
+                    protected=self.vault.encrypt(json.dumps(new_stored,ensure_ascii=False).encode('utf-8'))
                 with self.db() as c:
-                    if remember:
-                        c.execute('INSERT INTO motor_preferences(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(json.dumps(self.providers.preferences(),ensure_ascii=False),))
-                    else:
-                        c.execute('DELETE FROM motor_preferences WHERE id=1')
-            except Exception:
+                    prefs=self.providers.preferences() if remember else {'remember_models':False}
+                    c.execute('INSERT INTO motor_preferences(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(json.dumps(prefs,ensure_ascii=False),))
+                    if changed and self.vault.available:
+                        if protected is not None:
+                            c.execute('INSERT INTO motor_credentials(id,protected) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET protected=excluded.protected',(protected,))
+                        else: c.execute('DELETE FROM motor_credentials WHERE id=1')
+            except Exception as exc:
                 self.providers.restore_preferences(before)
                 self.providers.keys=old_keys
+                if isinstance(exc,VaultError): raise ValueError('Não foi possível salvar as chaves com proteção Windows. Configuração anterior preservada.') from None
                 raise
+            if changed and self.vault.available: self.stored_keys=new_stored
             for provider,key in self.providers.keys.items():
                 if key!=old_keys.get(provider):
                     self.auth_blocked.discard(provider)
@@ -811,6 +847,8 @@ class Engine:
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
             result['ollama']['remember_models']=self.remember_models
             result['ollama']['preference_warning']=self.preference_warning
+            result['ollama']['credential_warning']=self.credential_warning
+            result['ollama']['credential_storage_available']=self.vault.available and not self.vault_locked
             if hasattr(self.providers,'profile'): result['ollama']['profiles']=[self.providers.profile(n) for n in result['ollama']['models']]
             for p in self.providers.models:
                 if p=='ollama': continue
@@ -819,6 +857,7 @@ class Engine:
                 current=(self.providers.models[p],hashlib.sha256(getattr(self.providers,'keys',{}).get(p,'').encode()).hexdigest())
                 result[p]['probe']=getattr(self.providers,'probes',{}).get(p) if identity==current else None
                 result[p]['credential_present']=bool(getattr(self.providers,'keys',{}).get(p))
+                result[p]['credential_saved']=p in self.stored_keys and not self.vault_locked
             return result
 
     def _answer(self,p,aid,role,context,used=None,images=None):
