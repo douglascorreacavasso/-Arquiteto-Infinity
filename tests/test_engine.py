@@ -587,7 +587,7 @@ class Test(unittest.TestCase):
                 if provider=='openrouter':
                     self.assertEqual(req.call_args.args[1]['provider']['max_price'],{'prompt':0,'completion':0})
             if provider!='zai':
-                with patch('engine.request_json',return_value={'data':[{'id':model},{'id':'paid-model'}]}) as req:
+                with patch('engine.request_json',return_value={'data':[{'id':model,'architecture':{'input_modalities':['text'],'output_modalities':['text']}},{'id':'paid-model'}]}) as req:
                     self.assertIn(model,p.discover_remote(provider)['models'])
                     self.assertEqual(req.call_args.args[0],base+'/models')
                     if provider=='openrouter': self.assertNotIn('paid-model',p.discover_remote(provider)['models'])
