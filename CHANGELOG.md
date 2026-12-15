@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.13.0 — Estabilidade local compartilhada
+- Trava cooperativa de geração Ollama compartilhada com o BIM desktop; prazo limitado e retenção de modelo de 2 minutos.
+- Validação de envelopes malformados de Ollama/GPT/Gemini/Claude antes do fallback; rejeita truncamento. Em timeout local ambíguo ou fila ocupada, não dispara outro modelo local no mesmo papel.
+- Sete regressões adicionais: respostas malformadas, recuperação, timeout, retenção e exclusão entre processos. Não é controle global de GPU.
+
 ## 0.12.0 — Catálogo ampliado e continuidade
 - Claude API: catálogo paginado, teste, texto e imagem, integração com rede e preferências.
 - Até 32 modelos remotos por provedor; seleção múltipla GPT/Gemini/Claude.
