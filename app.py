@@ -144,6 +144,17 @@ def main():
             req=urllib.request.Request(base_url+'api/projects',headers={'X-Infinity-Token':token})
             with urllib.request.urlopen(req,timeout=10) as response:
                 if not isinstance(json.load(response),list): raise RuntimeError('API local inválida')
+            # Test the actual bundled project deletion code with a disposable DB.
+            with tempfile.TemporaryDirectory() as temp:
+                probe=Engine(Path(temp)/'delete.sqlite3')
+                try:
+                    keep=probe.create('Manter','fixture',1)
+                    delete=probe.create('Excluir','fixture',1)
+                    probe.delete_project(delete,'Excluir')
+                    if [p['id'] for p in probe.projects()]!=[keep] or probe.create('Novo','fixture',1)<=delete:
+                        raise RuntimeError('Autoteste de exclusão falhou')
+                finally:
+                    probe.close_recovery(); probe.pool.shutdown(wait=True)
             # Isolated fixture, never use a real credential for installation smoke tests.
             if '--installer-credential-write' in sys.argv or '--installer-credential-read' in sys.argv:
                 fixture=Engine(DATA/'installer-credential-smoke.sqlite3')
@@ -157,7 +168,7 @@ def main():
                 finally:
                     fixture.pool.shutdown(wait=True)
             build=verify_assets(BASE) if getattr(sys,'frozen',False) else {'version':(BASE/'VERSION').read_text(encoding='utf-8').strip(),'source':'source','assets_verified':0}
-            (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True,'build':build}),encoding='utf-8')
+            (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True,'project_delete':True,'build':build}),encoding='utf-8')
         elif '--browser' in sys.argv:
             webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
         else:

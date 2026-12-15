@@ -21,7 +21,16 @@ function Check-App([string]$credentialMode = '') {
     if ($p.ExitCode -ne 0 -or !(Test-Path $result)) { throw "Autoteste do EXE falhou: $($p.ExitCode)" }
     $state = Get-Content $result -Raw | ConvertFrom-Json
     if (!$state.ok) { throw 'Autoteste retornou falha' }
-    if ($state.build.version -ne $expected.version -or $state.build.source -ne $expected.source -or $state.build.assets_verified -ne $expected.assets.PSObject.Properties.Count) { throw 'EXE divergente da fonte ou dos recursos empacotados' }
+    # Explicit array wrapping avoids PowerShell member-enumeration of Count.
+    $assetCount = @($expected.assets.PSObject.Properties).Count
+    $moduleCount = @($expected.source_modules.PSObject.Properties).Count
+    Write-Host "Manifesto esperado: versão $($expected.version), fonte $($expected.source), recursos $assetCount, módulos $moduleCount"
+    Write-Host "Autoteste instalado: versão $($state.build.version), fonte $($state.build.source), recursos $($state.build.assets_verified), módulos $($state.build.source_modules)"
+    if ($state.build.version -ne $expected.version) { throw 'Versão do EXE divergente' }
+    if ($state.build.source -ne $expected.source) { throw 'Fonte do EXE divergente' }
+    if ([int]$state.build.assets_verified -ne $assetCount) { throw 'Contagem de recursos do EXE divergente' }
+    if ([int]$state.build.source_modules -ne $moduleCount) { throw 'Contagem de módulos do manifesto divergente' }
+    if (!$state.project_delete) { throw 'Autoteste de exclusão de projeto não confirmado' }
     if ((Get-ItemProperty $reg).DisplayVersion -ne $expected.version) { throw 'Versão do registro de instalação divergente' }
     Write-Host "EXE verificado: versão $($state.build.version), fonte $($state.build.source), recursos $($state.build.assets_verified)"
 }
