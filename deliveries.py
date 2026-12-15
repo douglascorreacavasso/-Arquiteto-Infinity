@@ -63,8 +63,14 @@ def create_delivery(engine,pid,destination):
                     if hashlib.sha256(combined.encode()).hexdigest()!=a['digest']:
                         raise ValueError('Hash de contribuição divergente no ciclo '+str(count))
                     record={'cycle':count,'attempt_id':a['id'],'goal_revision':a['goal_revision'],'contribution_sha256':a['digest'],'review_reason':a['reason'],'messages':messages}
+                    if a['source_snapshot_id']:
+                        meta=engine._snapshot_metadata(c.execute('SELECT * FROM source_snapshots WHERE id=? AND project=?',(a['source_snapshot_id'],pid)).fetchone())
+                        if not meta: raise ValueError('Captura Git ausente no ciclo '+str(count))
+                        record['source_snapshot']=meta
                     j.write(json.dumps(record,ensure_ascii=False)+'\n')
                     h.write(f'<section><h2>Ciclo {count}</h2><small>Revisão do objetivo: {a["goal_revision"]} | SHA-256: '+esc(a['digest'])+'</small><p>Parecer: '+esc(a['reason'] or '')+'</p>')
+                    if record.get('source_snapshot'):
+                        meta=record['source_snapshot']; h.write('<p>Captura Git: '+esc(meta['commit'])+' | '+esc(meta['digest'])+'</p><pre>'+esc(', '.join(f['path'] for f in meta['files']))+'</pre>')
                     for m in contributions:
                         h.write('<h3>'+esc(m['role'])+'</h3><small>'+esc(m['provider']+'/'+m['model']+(f' | Reaproveitada da mensagem {m["reused_from"]}' if m['reused_from'] else ''))+'</small><pre>'+esc(m['content'])+'</pre>')
                     if a['user_report']: h.write('<h3>Resposta destinada ao usuário</h3><pre>'+esc(a['user_report'])+'</pre>')
