@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.19.0 — Inferência hospedada e paralelismo
+- NVIDIA NIM, SambaNova e Ollama Cloud (Chat Completions textual), catálogo, teste e configuração protegida.
+- Paralelismo opcional de até três especialistas adicionais por projeto remoto; revisão aguarda o conjunto, rotação de candidatos por papel, exclusão de uma geração por provedor e orçamento transacional.
+- Indicador de chamadas simultâneas e preservação dos relatórios e do cofre. Quatro novos testes de concorrência, integridade, limite e autorização; adaptadores cobertos pelo teste de contrato existente.
+
 ## 0.18.0 — Objetivo editável e controle de repetição
 - Editor do texto original com revisão persistente, inclusive durante execução; histórico preservado e revisão vinculada a cada tentativa.
 - Revisor orientado a exigir novidade e distinguir propostas de evidências. Rejeição conservadora de quase duplicatas longas na mesma revisão.
