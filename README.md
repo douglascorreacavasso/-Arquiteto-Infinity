@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.24.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.25.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty, Z.AI, NVIDIA NIM, SambaNova e Ollama Cloud sem Codex obrigatório.
 
@@ -111,3 +111,6 @@ O Infinity guarda evidências explícitas de modalidade de catálogos e testes d
 
 ## Entrega por revisão do objetivo (0.24.0)
 O painel distingue ciclos aceitos para o objetivo atual e ciclos históricos, contabiliza tentativas/chamadas por revisão e mostra o hash e os motores do último ciclo aceito. Ao editar o objetivo, a resposta anterior permanece acessível, identificada como histórica. A entrega ZIP e o relatório Markdown incluem a revisão atual e a contagem correspondente; não exigem chamadas adicionais. Evidências comprovam registros e integridade textual, não qualidade factual ou execução externa.
+
+## 0.25.0 — Recuperação automática de limites temporários
+No espaço de trabalho, escolha de 0 a 3 tentativas de recuperação por ciclo (padrão desativado). Quando todas as alternativas de um papel falham e existe um provedor temporariamente limitado (HTTP 429 sem indicação explícita de cobrança/cota esgotada), a tentativa permanece auditada e o projeto entra em Aguardando recuperação. Libera sua vaga de execução, respeita o período de espera do provedor (mínimo de 60 segundos, máximo de 24 horas para retomada automática) e retorna à fila normal. Uma alternativa funcional é preferida à espera. A central mostra quantos projetos estão em recuperação; o projeto mostra a contagem regressiva e o número de tentativas. Pausar cancela a espera. O orçamento permanece cumulativo, não se conta ciclo sem aprovação, e retentar refaz a tentativa textual, não apenas o papel interrompido. Credenciais inválidas, cobrança explícita, modelos incompatíveis e erros genéricos não disparam recuperação por si sós. Ao fechar ou reiniciar, a execução fica pausada; não há retomada externa ao aplicativo. Nenhuma permissão, chave, modelo ou configuração anterior é alterada. A classificação de 429 depende do erro informado pelo provedor; não comprova gratuidade.
