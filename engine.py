@@ -44,7 +44,7 @@ def gateway_response(provider,model,key,system,prompt,max_tokens=4096):
     if not choices: raise ProviderError('Gateway não retornou resposta')
     c=choices[0]
     if c.get('finish_reason')!='stop': raise ProviderError('Resposta do gateway incompleta ou sem finalização textual','output_limit')
-    return response_text([response_object(c.get('message')).get('content','')])
+    return chat_message_text(response_object(c.get('message')))
 
 class ProviderError(Exception):
     def __init__(self,message,kind='',retry_after=0):
@@ -106,11 +106,43 @@ def response_text(values):
     if any(not isinstance(v,str) for v in values): raise ProviderError('Conteúdo textual inválido','malformed')
     return '\n'.join(values)
 
+def chat_message_text(message):
+    value=message.get('content','')
+    if isinstance(value,str) and value.strip(): return value
+    if message.get('images') or message.get('audio') or message.get('video'):
+        raise ProviderError('Motor devolveu mídia em vez de texto','capability')
+    return response_text([value if value is not None else ''])
+
+def openai_text(data):
+    d=response_object(data)
+    if d.get('status') not in (None,'completed'):
+        details=d.get('incomplete_details')
+        raise ProviderError('Resposta remota incompleta','output_limit' if isinstance(details,dict) and details.get('reason')=='max_output_tokens' else '')
+    items=response_items(d,'output')
+    parts=[part for item in items for part in response_items(item,'content')]
+    out=response_text([c.get('text','') for c in parts if c.get('type')=='output_text'])
+    if not out.strip() and any(c.get('type') in ('image_generation_call','output_image','output_audio','output_video') for c in items+parts):
+        raise ProviderError('Motor devolveu mídia em vez de texto','capability')
+    return out
+
+def gemini_text(data):
+    d=response_object(data)
+    candidates=response_items(d,'candidates')
+    parts=[x for c in candidates if c.get('finishReason') in (None,'STOP') for x in response_items(c.get('content',{}),'parts') if not x.get('thought')]
+    out=response_text([x.get('text','') for x in parts])
+    if not out.strip():
+        if any(c.get('finishReason')=='MAX_TOKENS' for c in candidates): raise ProviderError('Resposta Gemini incompleta','output_limit')
+        for x in parts:
+            inline=x.get('inlineData') or x.get('inline_data')
+            if isinstance(inline,dict) and str(inline.get('mimeType',inline.get('mime_type',''))).startswith(('image/','audio/','video/')):
+                raise ProviderError('Motor devolveu mídia em vez de texto','capability')
+    return out
+
 def ollama_text(data):
     d=response_object(data)
     if d.get('done') is False or d.get('done_reason')=='length':
         raise ProviderError('Resposta Ollama incompleta','output_limit')
-    return response_object(d.get('message')).get('content','')
+    return chat_message_text(response_object(d.get('message')))
 
 def guarded_local_chat(endpoint,payload,timeout=120):
     try:
@@ -197,7 +229,7 @@ class Providers:
         self.remote_models={p:model_names([self.models[p]]) for p in self.keys}
         try: self.endpoint=local_endpoint(os.getenv('OLLAMA_HOST',''))
         except ValueError: self.endpoint='http://127.0.0.1:11434'
-        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.remote_catalog={}; self.text_verified=set(); self.evidence=ModelEvidence(); self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
+        self.local_models=model_names([self.models['ollama']]); self.catalog={}; self.remote_catalog={}; self.evidence=ModelEvidence(); self.benchmarks={}; self.probes={}; self.probe_identity={}; self.auto_local=False
     def evidence_identity(self,provider,model,endpoint=None,key=None):
         scope=(endpoint or self.endpoint) if provider=='ollama' else hashlib.sha256((key if key is not None else self.keys.get(provider,'')).encode()).hexdigest()
         return (provider,scope,model)
@@ -223,8 +255,6 @@ class Providers:
                 return dict(text_eligible=False,category='Incompatível confirmado',reason='O adaptador rejeitou geração de texto; faça um novo teste individual após corrigir o modelo.' if source=='rejection' else 'Catálogo anterior declarou capacidade não textual; atualize o catálogo.',can_test=source=='rejection')
             if result['text_eligible'] is None:
                 result=dict(text_eligible=True,category='Visão + texto' if vision else 'Texto verificado',reason='Evidência de compatibilidade salva (até 7 dias)')
-        if result['text_eligible'] is None and identity in self.text_verified:
-            result=dict(text_eligible=True,category='Texto verificado',reason='Teste textual bem-sucedido nesta sessão')
         return dict(result,can_test=True)
 
     def selected_models(self,provider):
@@ -353,8 +383,8 @@ class Providers:
             result={'ok':False,'seconds':round(time.monotonic()-t,2),'tokens_per_second':None,'error':str(e)}
             if getattr(e,'kind','')=='capability': self.evidence.put(self.evidence_identity('ollama',name,endpoint),'rejection',False)
         if result['ok']:
-            self.text_verified.add(('ollama',endpoint,name))
             self.evidence.put(self.evidence_identity('ollama',name,endpoint),'probe',True,cap['category']=='Visão + texto')
+        result['capability']=self.model_capability('ollama',name,endpoint)
         self.benchmarks[(endpoint,name)]=result
         return result
     def test_remote(self,provider,model,key=''):
@@ -373,11 +403,11 @@ class Providers:
                 out=claude_response(model,key,'Responda brevemente.','Responda apenas OK.',max_tokens=128)
             elif provider=='openai':
                 d=request_json('https://api.openai.com/v1/responses',{'model':model,'input':'Responda apenas OK.','max_output_tokens':128,'store':False},{'Authorization':'Bearer '+key})
-                out=' '.join(x.get('text','') for item in d.get('output',[]) for x in item.get('content',[]) if x.get('type')=='output_text')
+                out=openai_text(d)
             else:
                 url='https://generativelanguage.googleapis.com/v1beta/models/'+urllib.parse.quote(model.removeprefix('models/'),safe='')+':generateContent'
                 d=request_json(url,{'contents':[{'parts':[{'text':'Responda apenas OK.'}]}],'generationConfig':{'maxOutputTokens':128}},{'x-goog-api-key':key})
-                out=' '.join(x.get('text','') for item in d.get('candidates',[]) for x in item.get('content',{}).get('parts',[]) if not x.get('thought'))
+                out=gemini_text(d)
             if not out.strip(): raise ProviderError('Sem resposta textual; confira modelo, quota e configuração')
             result={'ok':True,'seconds':round(time.monotonic()-t,2),'error':''}
         except ProviderError as e:
@@ -387,8 +417,8 @@ class Providers:
         self.probes[provider]=dict(result,model=model)
         self.probe_identity[provider]=(model,hashlib.sha256(key.encode()).hexdigest())
         if result['ok']:
-            self.text_verified.add((provider,self.probe_identity[provider][1],model))
             self.evidence.put(self.evidence_identity(provider,model,key=key),'probe',True,cap['category']=='Visão + texto')
+        result['capability']=self.model_capability(provider,model,key=key)
         return result
     def candidates(self,p,role,cycle):
         if p!='ollama':
@@ -473,13 +503,11 @@ class Providers:
             out=claude_response(model,self.keys[p],system,prompt,images)
         elif p=='openai':
             payload=prompt if not images else [{'role':'user','content':[{'type':'input_text','text':prompt}]+[{'type':'input_image','image_url':'data:'+x['image_mime']+';base64,'+base64.b64encode(x['image_data']).decode('ascii')} for x in images]}]
-            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':payload,'store':False},{'Authorization':'Bearer '+self.keys[p]}); d=response_object(d); out=response_text([c.get('text','') for i in response_items(d,'output') for c in response_items(i,'content') if c.get('type')=='output_text'])
-            if d.get('status') not in (None,'completed'): raise ProviderError('Resposta remota incompleta','output_limit' if (d.get('incomplete_details') if isinstance(d.get('incomplete_details'),dict) else {}).get('reason')=='max_output_tokens' else '')
+            d=request_json('https://api.openai.com/v1/responses',{'model':model,'instructions':system,'input':payload,'store':False},{'Authorization':'Bearer '+self.keys[p]}); out=openai_text(d)
         elif p=='gemini':
             model=urllib.parse.quote(model.removeprefix('models/'),safe='')
             parts=[{'text':prompt}]+[{'inline_data':{'mime_type':x['image_mime'],'data':base64.b64encode(x['image_data']).decode('ascii')}} for x in images]
-            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); d=response_object(d); out=response_text([x.get('text','') for c in response_items(d,'candidates') if c.get('finishReason') in (None,'STOP') for x in response_items(c.get('content',{}),'parts') if not x.get('thought')])
-            if not out.strip() and any(c.get('finishReason')=='MAX_TOKENS' for c in response_items(d,'candidates')): raise ProviderError('Resposta Gemini incompleta','output_limit')
+            d=request_json('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{'system_instruction':{'parts':[{'text':system}]},'contents':[{'parts':parts}]},{'x-goog-api-key':self.keys[p]}); out=gemini_text(d)
         else: raise ProviderError('Motor desconhecido')
         if not isinstance(out,str) or not out.strip(): raise ProviderError('Resposta vazia')
         return out.strip()
