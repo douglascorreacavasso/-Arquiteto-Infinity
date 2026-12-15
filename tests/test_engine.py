@@ -311,10 +311,11 @@ class Test(unittest.TestCase):
         from unittest.mock import patch
         from engine import Providers
         p=Providers(); p.configure({'local_models':['gemma3:4b'],'models':{'openai':'gpt-test'},'keys':{'openai':'fixture'}})
-        with patch('engine.local_json',return_value={'done':True,'response':'azul, verde, vermelho','eval_count':20,'eval_duration':1000000000}) as req:
+        with patch('engine.local_json',return_value={'done':True,'message':{'content':'azul, verde, vermelho'},'eval_count':20,'eval_duration':1000000000}) as req:
             result=p.benchmark_local('gemma3:4b')
             self.assertEqual(result['tokens_per_second'],20)
             self.assertTrue(result['ok']); self.assertEqual(req.call_args.args[1]['keep_alive'],0)
+            self.assertTrue(req.call_args.args[0].endswith('/api/chat'))
         with patch('engine.request_json',return_value={'output':[{'content':[{'type':'output_text','text':'OK'}]}]}) as req:
             self.assertTrue(p.test_remote('openai','gpt-test')['ok'])
             self.assertEqual(req.call_args.args[1]['input'],'Responda apenas OK.')
