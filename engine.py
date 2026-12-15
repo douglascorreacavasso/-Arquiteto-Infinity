@@ -46,6 +46,13 @@ def gateway_response(provider,model,key,system,prompt,max_tokens=4096):
     if c.get('finish_reason')!='stop': raise ProviderError('Resposta do gateway incompleta ou sem finalização textual','output_limit')
     return chat_message_text(response_object(c.get('message')))
 
+@contextmanager
+def provider_slot(slot,flexible):
+    acquired=slot.acquire(blocking=not flexible)
+    try: yield acquired
+    finally:
+        if acquired: slot.release()
+
 class ProviderError(Exception):
     def __init__(self,message,kind='',retry_after=0):
         super().__init__(message); self.kind=kind; self.retry_after=retry_after
@@ -573,6 +580,8 @@ class Engine:
                 c.execute("ALTER TABLE attempts ADD COLUMN checkpoint_audit TEXT NOT NULL DEFAULT ''")
             if 'reused_from' not in {x['name'] for x in c.execute('PRAGMA table_info(messages)')}:
                 c.execute('ALTER TABLE messages ADD COLUMN reused_from INTEGER REFERENCES messages(id)')
+            if 'flexible_routing' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN flexible_routing INTEGER NOT NULL DEFAULT 0 CHECK(flexible_routing IN (0,1))')
             if 'recovery_limit' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN recovery_limit INTEGER NOT NULL DEFAULT 0 CHECK(recovery_limit BETWEEN 0 AND 3)')
             if 'retry_after' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
@@ -823,6 +832,12 @@ class Engine:
     @staticmethod
     def _validate_retries(value):
         if type(value) is not int or not 0<=value<=5: raise ValueError('Retentativas automáticas: escolha de 0 a 5')
+    def set_flexible_routing(self,pid,enabled):
+        if type(enabled) is not bool: raise ValueError('Roteamento flexível inválido')
+        with self.lock,self.db() as c:
+            if pid in self.active: raise ValueError('Pause antes de alterar roteamento flexível')
+            if not c.execute('UPDATE projects SET flexible_routing=? WHERE id=?',(int(enabled),pid)).rowcount: raise ValueError('Projeto inexistente')
+
     def set_recovery_limit(self,pid,value):
         if type(value) is not int or not 0<=value<=3: raise ValueError('Recuperação: 0 a 3 retentativas')
         with self.lock,self.db() as c:
@@ -1196,7 +1211,9 @@ class Engine:
     def provider_status(self):
         with self.lock:
             result={p:{'model':m,'configured':self.providers.available(p),'cooldown_seconds':max(0,round(self.cooldowns.get(p,0)-time.monotonic()))} for p,m in self.providers.models.items()}
-            for provider in result: result[provider]['auth_blocked']=provider in self.auth_blocked
+            for provider in result:
+                result[provider]['auth_blocked']=provider in self.auth_blocked
+                result[provider]['busy']=bool(self.provider_slots.get(provider) and self.provider_slots[provider].locked())
             result['ollama']['models']=getattr(self.providers,'local_models',[self.providers.models.get('ollama','')])
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
@@ -1264,14 +1281,35 @@ class Engine:
             context+=image_note; base_context+=image_note
         if not choices: raise ProviderError('Nenhum modelo de conversa textual elegível; revise o catálogo ou teste um modelo individualmente','capability')
         renewed=False; skip_local=False; review_retried=False; retry_deadlines=[]
-        for index,(provider,model) in enumerate(choices):
+        flexible=bool(p['flexible_routing'] and p['remote'])
+        deferred_choices=[]; busy_seen=set(); wait_until=None; index=-1
+        while True:
+            index+=1
+            if index>=len(choices):
+                if not deferred_choices: break
+                if wait_until is None: wait_until=time.monotonic()+120
+                if time.monotonic()>=wait_until:
+                    failures.append('Provedores ocupados: tempo máximo de espera atingido'); break
+                # No provider lock or database transaction is held while waiting.
+                with self.db() as c:
+                    state=c.execute('SELECT status FROM projects WHERE id=?',(p['id'],)).fetchone()
+                if self.closed or state['status']=='Pausando': raise ProviderError('Pausa solicitada durante espera de provedor','paused')
+                choices=list(dict.fromkeys(deferred_choices)); deferred_choices=[]; index=0
+                time.sleep(.1)
+            provider,model=choices[index]
             if provider=='ollama' and skip_local: continue
             if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
                 failures.append(f'{provider}/{model}: capacidade textual não elegível'); continue
             with self.lock:
                 slot=self.provider_slots.setdefault(provider,threading.Lock())
             # One in-flight generation per provider, shared by all projects.
-            with slot:
+            with provider_slot(slot,flexible) as acquired:
+                if not acquired:
+                    deferred_choices.append((provider,model))
+                    if provider not in busy_seen:
+                        busy_seen.add(provider)
+                        failures.append(f'{provider}: ocupado; buscando alternativa')
+                    continue
                 # A sibling project may have rejected this model while we waited.
                 if hasattr(self.providers,'model_capability') and self.providers.model_capability(provider,model)['text_eligible'] is not True:
                     failures.append(f'{provider}/{model}: capacidade textual não elegível'); continue
@@ -1369,7 +1407,7 @@ class Engine:
             rejected=[]
             if previous and previous['status']=='Rejeitado' and previous['cycle']==n and previous['goal_revision']==p['goal_revision']:
                 rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
-            scope={k:p[k] for k in ('id','goal','goal_revision','target','done','summary','remote','free_only','parallel_experts','archive_recall','adaptive_routing','repo_url')}
+            scope={k:p[k] for k in ('id','goal','goal_revision','target','done','summary','remote','free_only','parallel_experts','flexible_routing','archive_recall','adaptive_routing','repo_url')}
             scope['checkpoint_schema']=1
             scope['corrective_context']=[dict(x) for x in rejected]
             scope['agents']=[dict(x) for x in c.execute('SELECT role,instructions,preferred_model FROM agents WHERE project=? ORDER BY rowid',(pid,))]
