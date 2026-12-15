@@ -1,4 +1,4 @@
-import tempfile, time, threading, unittest, json
+import tempfile, time, threading, unittest, json, os
 from pathlib import Path
 from engine import Engine
 
@@ -27,7 +27,7 @@ class SchedulerTests(unittest.TestCase):
         while time.monotonic()<end:
             if predicate(): return
             time.sleep(.02)
-        self.fail('Tempo esgotado aguardando fila')
+        self.fail('Tempo esgotado aguardando fila: '+repr(self.e.queue_status()))
     def hold_first(self,ids):
         original=self.e.cycle; seen=[]; lock=threading.Lock(); counts={}; peak=[0,0]
         def cycle(pid):
@@ -51,7 +51,9 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(len(q['running']),2); self.assertEqual(len(q['waiting']),48)
         self.assertEqual([p['id'] for p in q['waiting']],ids[2:])
         self.release.set()
-        self.wait(lambda:not self.e.active)
+        # Windows runner incurs substantially higher SQLite fsync cost.
+        # Keep all 54-cycle, fairness and peak-concurrency assertions intact.
+        self.wait(lambda:not self.e.active,timeout=180 if os.name=='nt' else 30)
         self.assertEqual(peak[1],2)
         self.assertEqual(set(seen[:50]),set(ids))
         self.assertEqual(len(seen),54)
