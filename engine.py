@@ -251,7 +251,7 @@ class Providers:
         names=sorted(model_names(found),key=str.casefold)
         # Replace each endpoint snapshot. CLI-only entries are eligible for benchmarks.
         self.catalog[endpoint]={n:metadata.get(n,{}) for n in names}
-        for n in [n for n in names if self.model_capability('ollama',n,endpoint)['text_eligible'] is None][:12]:
+        for n in sorted(names,key=lambda n:(n not in self.local_models,self.model_capability('ollama',n,endpoint)['text_eligible'] is not None))[:32]:
             try:
                 info=local_json(endpoint+'/api/show',{'model':n},timeout=2)
                 if isinstance(info,dict): self.catalog[endpoint][n]={**self.catalog[endpoint][n],**info}
@@ -310,6 +310,7 @@ class Providers:
         endpoint=endpoint or self.endpoint
         result=local_profile(name,self.catalog.get(endpoint,{}).get(name))
         result.update(self.model_capability('ollama',name,endpoint))
+        if result['category']=='Visão + texto': result['vision']=True
         result['benchmark']=self.benchmarks.get((endpoint,name))
         return result
     def benchmark_local(self,name,endpoint=None):
@@ -824,6 +825,10 @@ class Engine:
                 reason=('Projeto inexistente' if not p else 'Projeto já ativo' if pid in self.active else
                     'Meta atingida' if p['done']>=p['target'] else
                     'Limite de chamadas atingido; ajuste o orçamento para retomar' if p['call_limit'] and p['calls_reserved']>=p['call_limit'] else '')
+                if not reason and hasattr(self.providers,'model_capability'):
+                    permitted=[provider for provider in self.providers.models if (provider=='ollama' or p['remote']) and (not p['free_only'] or provider in ('ollama','openrouter'))]
+                    if not any(self.providers.available(provider) and self.providers.candidates(provider,'Planejador',p['done']) for provider in permitted):
+                        reason='Nenhum modelo textual elegível; confira os motores antes de iniciar'
                 if reason: skipped.append({'id':pid,'reason':reason}); continue
                 c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,))
                 started.append(pid)
