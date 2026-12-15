@@ -17,5 +17,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tests -v
-      - run: python -m py_compile app.py engine.py deliveries.py model_evidence.py model_capabilities.py git_snapshot.py
+      - run: python -m py_compile app.py engine.py deliveries.py model_evidence.py model_capabilities.py git_snapshot.py database_backup.py release_manifest.py
       - run: node --check ui/app.js

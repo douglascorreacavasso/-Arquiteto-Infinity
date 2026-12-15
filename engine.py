@@ -172,11 +172,29 @@ def claude_response(model,key,system,prompt,images=None,max_tokens=4096):
     return response_text([x.get('text','') for x in response_items(d,'content') if x.get('type')=='text'])
 
 
+def remote_url_allowed(url):
+    # Fixed, official HTTPS origins; no credentials in URLs or arbitrary ports.
+    if not isinstance(url,str) or any(ord(ch)<33 or ord(ch)==127 for ch in url): return False
+    try:
+        u=urllib.parse.urlsplit(url)
+        hosts={urllib.parse.urlsplit(v[0]).hostname for v in GATEWAYS.values()}
+        hosts.update(('api.openai.com','api.anthropic.com','generativelanguage.googleapis.com'))
+        return (u.scheme=='https' and u.hostname in hosts and u.port in (None,443)
+                and u.username is None and u.password is None and not u.fragment
+                and '\\' not in url)
+    except ValueError: return False
+
 def request_json(url, data=None, headers=None):
+    if not remote_url_allowed(url): raise ProviderError('Destino remoto não autorizado','configuration')
     req=urllib.request.Request(url, data=None if data is None else json.dumps(data).encode(), headers={'Content-Type':'application/json',**(headers or {})})
     try:
-        with urllib.request.urlopen(req,timeout=120) as r: return json.load(r)
-    except urllib.error.HTTPError as e: raise http_error(e) from None
+        # Do not forward API credentials or project data to a redirect target.
+        with urllib.request.build_opener(NoRedirect()).open(req,timeout=120) as r: return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            if 300<=e.code<400: raise ProviderError('Redirecionamento remoto bloqueado; confira o endpoint oficial','configuration') from None
+            raise http_error(e) from None
+        finally: e.close()
     except (OSError, ValueError): raise ProviderError('Conexão indisponível ou resposta inválida') from None
 
 def github_repo(value):

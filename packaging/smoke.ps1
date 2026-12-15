@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+$expected = Get-Content build/release.json -Raw | ConvertFrom-Json
 $setup = (Resolve-Path build/installer/ArquitetoInfinity-Setup.exe).Path
 $install = Join-Path $env:LOCALAPPDATA 'Programs\Arquiteto Infinity'
 $data = Join-Path $env:LOCALAPPDATA 'ArquitetoInfinity'
@@ -20,6 +21,9 @@ function Check-App([string]$credentialMode = '') {
     if ($p.ExitCode -ne 0 -or !(Test-Path $result)) { throw "Autoteste do EXE falhou: $($p.ExitCode)" }
     $state = Get-Content $result -Raw | ConvertFrom-Json
     if (!$state.ok) { throw 'Autoteste retornou falha' }
+    if ($state.build.version -ne $expected.version -or $state.build.source -ne $expected.source -or $state.build.assets_verified -ne $expected.assets.PSObject.Properties.Count) { throw 'EXE divergente da fonte ou dos recursos empacotados' }
+    if ((Get-ItemProperty $reg).DisplayVersion -ne $expected.version) { throw 'Versão do registro de instalação divergente' }
+    Write-Host "EXE verificado: versão $($state.build.version), fonte $($state.build.source), recursos $($state.build.assets_verified)"
 }
 Install-App
 Check-App '--installer-credential-write'

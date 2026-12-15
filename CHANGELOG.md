@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.29.0 — segurança, backup e distribuição
+- HTTPS limitado aos hosts oficiais e bloqueio de redirecionamentos remotos autenticados.
+- Backup SQLite consistente, verificação de integridade, hash e botão de pasta local.
+- Manifesto de versão/origem, documentação empacotada e validação de recursos estáticos e registro Windows no smoke test.
+
 ## 0.28.0 — Infinity Git somente leitura
 - Importação explícita de arquivos textuais de HEAD local, com verificação do blob Git, SHA-256 e captura persistente por projeto/tentativa.
 - Consentimento adicional para envio remoto, filtros básicos de segredos e tamanhos, sem execução ou escrita no repositório.

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #error "AppVersion deve ser definida pelo build.ps1"
 #endif
 [Setup]
 AppId={{C28BA1AE-7F96-44B9-BAD2-4E9917A93C74}

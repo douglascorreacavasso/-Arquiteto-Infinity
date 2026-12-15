@@ -4,6 +4,8 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
 from engine import Engine, ProviderError, github_repo
 from deliveries import create_delivery
+from database_backup import create_backup
+from release_manifest import verify_assets
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
 # Prevent simultaneous processes from recovering or writing the same database.
@@ -98,9 +100,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/config':
                 engine.configure_providers(d)
                 result={'ok':True}
+            elif path=='/api/backup': result=create_backup(engine,DATA/'backups')
+            elif path=='/api/open-guide':
+                guide=BASE/'docs'/'ARQUITETURA_REFERENCIA_INFINITY.md'
+                if os.name=='nt': os.startfile(str(guide))
+                elif sys.platform=='darwin': subprocess.Popen(['open',str(guide)])
+                else: subprocess.Popen(['xdg-open',str(guide)])
+                result={'ok':True}
             elif path=='/api/open-output':
                 kind=d.get('kind')
-                if kind not in ('exports','deliveries'): raise ValueError('Pasta inválida')
+                if kind not in ('exports','deliveries','backups'): raise ValueError('Pasta inválida')
                 dest=DATA/kind; dest.mkdir(exist_ok=True)
                 if os.name=='nt': os.startfile(str(dest))
                 elif sys.platform=='darwin': subprocess.Popen(['open',str(dest)])
@@ -146,7 +155,8 @@ def main():
                     if expected.encode() in Path(fixture.path).read_bytes(): raise RuntimeError('Credencial de teste não protegida')
                 finally:
                     fixture.pool.shutdown(wait=True)
-            (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True}),encoding='utf-8')
+            build=verify_assets(BASE) if getattr(sys,'frozen',False) else {'version':(BASE/'VERSION').read_text(encoding='utf-8').strip(),'source':'source','assets_verified':0}
+            (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True,'build':build}),encoding='utf-8')
         elif '--browser' in sys.argv:
             webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
         else:
