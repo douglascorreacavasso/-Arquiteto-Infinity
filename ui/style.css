@@ -12,3 +12,5 @@ main{align-items:start;grid-template-columns:178px minmax(0,1fr) 240px;gap:10px;
 .gateway-panel{border:1px solid #9adfff33;border-radius:10px;padding:10px;margin:8px 0}.gateway-panel summary{cursor:pointer;color:#b7edff;font-weight:600}.gateway-panel[open] summary{margin-bottom:10px}
 
 #goalDialog{width:min(860px,94vw)}#goalDialog textarea{min-height:220px;max-height:50vh;resize:vertical;line-height:1.5}#editGoal{font-weight:600}
+
+.remotePicker:empty{display:none}.remotePicker{display:grid;gap:7px;margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:#071526}.remotePicker select{min-height:130px}.remotePicker option{padding:4px}.remotePicker button{justify-self:start}.remotePicker p{margin:0}

@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.19.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.20.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty e Z.AI sem Codex obrigatório.
 
@@ -96,3 +96,6 @@ O botão Editar objetivo no espaço de trabalho abre o texto completo para alter
 
 ## 0.19.0 — Infinity Cloud Pool e especialistas em paralelo
 NVIDIA NIM, SambaNova e Ollama Cloud estão disponíveis em Motores de IA / Provedores adicionais, com catálogo, teste textual, até 32 IDs por provedor e cofre DPAPI existente. São serviços externos: não são automaticamente gratuitos e ficam excluídos do modo gratuito conservador. Ollama Cloud é um provedor separado do Ollama local. Pause o projeto, habilite a autorização remota e marque Especialistas em paralelo na nuvem. Com pelo menos dois especialistas adicionais, após o planejador e especialista principal, até três contribuições independentes podem executar ao mesmo tempo. A revisão começa somente depois de todas terminarem. A alocação alterna provedores elegíveis, respeita preferências, limites, consentimento e fallback; uma geração por provedor por instância, e a trava cooperativa local permanece ativa. O limite de dois projetos trabalhadores permanece. A opção é desligada por padrão para não alterar o comportamento de projetos existentes. Não promete três chamadas simultâneas se houver apenas um provedor elegível. O ZIP verifica as contribuições na ordem persistida. A integração é textual; não é execução remota de código, provisionamento de GPU nem criação/fusão de subequipes autônomas. Testes usam respostas simuladas e concorrência real de threads, sem cobrar APIs.
+
+## Catálogos verificáveis e seleção em lote (0.20.0)
+A lista Ollama distingue catálogo vazio de conexão indisponível, identifica as fontes API/CLI e permite testar modelos encontrados apenas na CLI. Pesquisa e filtros não modificam a seleção. Cada catálogo remoto autenticado agora oferece busca e seleção múltipla visível, com adição explícita de até 32 identificadores por provedor, preservando a edição manual. Consultar catálogo não comprova inferência nem gratuidade. A configuração e o cofre DPAPI existentes permanecem intactos. Resultados de testes anteriores são descartados na tela quando a janela ou servidor muda.

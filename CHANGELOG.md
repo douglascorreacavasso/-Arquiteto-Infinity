@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.20.0 — Catálogos e seleção em lote
+- Integra correções pendentes de descoberta local: API/CLI, origem por modelo, distinção de catálogo vazio/indisponível e teste CLI-only.
+- Busca e filtros locais; catálogo remoto pesquisável com seleção em lote em todos os 11 provedores remotos, limite de 32 modelos por provedor.
+- Isolamento de respostas assíncronas e validação de métricas de benchmark. Preserva cofre, objetivos e paralelismo.
+
 ## 0.19.0 — Inferência hospedada e paralelismo
 - NVIDIA NIM, SambaNova e Ollama Cloud (Chat Completions textual), catálogo, teste e configuração protegida.
 - Paralelismo opcional de até três especialistas adicionais por projeto remoto; revisão aguarda o conjunto, rotação de candidatos por papel, exclusão de uma geração por provedor e orçamento transacional.
