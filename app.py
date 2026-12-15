@@ -43,6 +43,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
         try:
             if path=='/api/projects': result=engine.projects()
+            elif path=='/api/queue': result=engine.queue_status()
             elif path=='/api/final-report': result=engine.final_report(int(q['id'][0]))
             elif path=='/api/feedback-image':
                 mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
@@ -72,6 +73,9 @@ class Handler(BaseHTTPRequestHandler):
                 webbrowser.open(url); result={'ok':True}
             elif path=='/api/model-position': engine.set_model_position(int(d['id']),d['key'],d['x'],d['y']); result={'ok':True}
             elif path=='/api/feedback': result=engine.send_feedback(int(d['id']),d['body'],d.get('extra_cycles',0),d.get('image'),d.get('until_review',False))
+            elif path=='/api/queue-start': result=engine.start_many(d['ids'])
+            elif path=='/api/queue-pause': result=engine.pause_many(d['ids'])
+            elif path=='/api/queue-priority': engine.set_queue_priority(int(d['id']),d['priority']); result={'ok':True}
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/archive-recall': engine.set_archive_recall(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/parallel-experts': engine.set_parallel_experts(int(d['id']),d['enabled']); result={'ok':True}
