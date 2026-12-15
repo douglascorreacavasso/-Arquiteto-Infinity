@@ -66,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<size<=(6000000 if route=='/api/feedback' else 100000): raise ValueError('Tamanho inválido')
             d=json.loads(self.rfile.read(size)); path=urlsplit(self.path).path
             if path=='/api/create': result={'id':engine.create(d['name'],d['goal'],int(d['target']),bool(d.get('remote',False)),d.get('team','basico'),d.get('auto_retries',0),d.get('call_limit',0),d.get('repo_url',''))}
+            elif path=='/api/delete-project': result=engine.delete_project(d['id'],d['confirmation'])
             elif path=='/api/edit-goal': result=engine.edit_goal(int(d['id']),d['goal'],d['expected_revision'])
             elif path=='/api/source-import': result=engine.import_source(int(d['id']),d['folder'],d['paths'],d.get('remote_share',False))
             elif path=='/api/source-clear': engine.clear_source(int(d['id'])); result={'ok':True}

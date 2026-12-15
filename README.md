@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.29.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.29.1 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty, Z.AI, NVIDIA NIM, SambaNova e Ollama Cloud sem Codex obrigatório.
 
@@ -128,3 +128,6 @@ As transações SQLite do núcleo são serializadas por uma trava reentrante den
 
 ## 0.29.0 — segurança, backup e distribuição verificável
 O cliente de APIs remotas restringe HTTPS aos hosts oficiais já cadastrados e bloqueia redirecionamentos; o Ollama local mantém sua política separada. O botão Backup do banco local cria um snapshot consistente via SQLite Backup API, valida integridade e referências, salva em `%LOCALAPPDATA%/ArquitetoInfinity/backups` e informa SHA-256. Contém todo o banco, inclusive conteúdo privado e cofre DPAPI (mesmo usuário Windows); não inclui pastas de entregas/exportações, não é backup portátil de credenciais e não restaura automaticamente. Guarde cópia em local seguro. O instalador inclui a documentação de referência e um manifesto de versão, commit de origem, hashes dos recursos estáticos e dos módulos de origem. O autoteste do EXE verifica os recursos empacotados, a CI compara versão/commit e registro de instalação antes de publicar. Os hashes dos módulos são proveniência do build, não inspeção do bytecode. A arquitetura futura continua um roteiro; DAG, execução isolada de código e API universal ainda não foram implementados.
+
+### V0.29.1 — Projetos antigos e estabilidade Ollama
+Use Excluir projeto após pausar e encerrar a tentativa; digite o nome exato. Exclui somente registros locais daquele projeto, preserva outros projetos, backups, arquivos exportados e GitHub. Faça backup se necessário. IDs não são reutilizados. O histórico de respostas prioriza modelos Ollama bem-sucedidos; timeouts impõem espera de 60 s ao provedor e 300 s ao modelo (na sessão). Não garantem que a geração externa terminou. Confira o motivo no topo e o pré-diagnóstico antes de retomar. Nenhuma migração apaga projetos automaticamente. O trabalho segue textual, sem execução de código externo.

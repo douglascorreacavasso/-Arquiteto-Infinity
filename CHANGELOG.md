@@ -1,3 +1,9 @@
+## 0.29.1 — Exclusão local e estabilidade em projetos antigos
+- Exclusão transacional por confirmação de nome, somente com projeto inativo; identificadores monotônicos.
+- Histórico prioriza motores Ollama confiáveis, penaliza falhas e evita recomeços imediatos após timeout.
+- Diagnóstico de bloqueio no espaço de trabalho e espera visível no pré-diagnóstico.
+- Atualização do manifesto e do instalador via pipeline existente, condicionado a testes.
+
 # Histórico de versões
 
 ## 0.29.0 — segurança, backup e distribuição

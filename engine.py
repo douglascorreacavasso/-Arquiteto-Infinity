@@ -633,6 +633,10 @@ class Engine:
             END""")
             c.execute("UPDATE provider_calls SET status='Interrompido',finished=?,error='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),))
             c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando','Aguardando recuperação')")
+            # Keep project IDs monotonic even after deleting the newest project.
+            c.execute('CREATE TABLE IF NOT EXISTS project_sequence(id INTEGER PRIMARY KEY CHECK(id=1), last_id INTEGER NOT NULL)')
+            c.execute('INSERT OR IGNORE INTO project_sequence VALUES(1,0)')
+            c.execute('UPDATE project_sequence SET last_id=max(last_id,(SELECT coalesce(max(id),0) FROM projects)) WHERE id=1')
             c.execute('CREATE TABLE IF NOT EXISTS motor_preferences(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)')
             saved=c.execute('SELECT data FROM motor_preferences WHERE id=1').fetchone()
             if saved and isinstance(self.providers,Providers):
@@ -725,7 +729,10 @@ class Engine:
             team=next((key for key,words in [('software',('software','código','programa','arquitetura','github','bug','sistema')),('pesquisa',('pesquisa','investigação','manuscrito','estudo')),('criativo',('imagem','design','arte','música','vídeo'))] if any(word in text for word in words)),'basico')
         if team not in TEAM_PRESETS: raise ValueError('Perfil de equipe inválido')
         with self.db() as c:
-            pid=c.execute('INSERT INTO projects(name,goal,target,remote,created,auto_retries,call_limit,repo_url) VALUES(?,?,?,?,?,?,?,?)',(name,goal,target,int(remote),time.time(),auto_retries,call_limit,repo_url)).lastrowid
+            c.execute('BEGIN IMMEDIATE')
+            c.execute('UPDATE project_sequence SET last_id=max(last_id,(SELECT coalesce(max(id),0) FROM projects))+1 WHERE id=1')
+            pid=c.execute('SELECT last_id FROM project_sequence WHERE id=1').fetchone()[0]
+            c.execute('INSERT INTO projects(id,name,goal,target,remote,created,auto_retries,call_limit,repo_url) VALUES(?,?,?,?,?,?,?,?,?)',(pid,name,goal,target,int(remote),time.time(),auto_retries,call_limit,repo_url))
             c.executemany('INSERT INTO agents(project,role,instructions) VALUES(?,?,?)',[(pid,r,s) for r,s in {**ROLES,**TEAM_PRESETS[team]}.items()]); return pid
     def edit_goal(self,pid,goal,expected_revision):
         if not isinstance(goal,str) or not goal.strip() or len(goal)>30000: raise ValueError('Objetivo inválido (até 30.000 caracteres)')
@@ -798,6 +805,30 @@ class Engine:
 
     def projects(self):
         with self.db() as c: return [dict(x) for x in c.execute('SELECT * FROM projects ORDER BY id DESC')]
+    def delete_project(self,pid,confirmation):
+        """Delete only this project's local records; never touch remote repos or exports."""
+        if type(pid) is not int or pid<=0 or not isinstance(confirmation,str):
+            raise ValueError('Confirmação de exclusão inválida')
+        with self.lock,self.db() as c:
+            if pid in self.active or pid in self.running or pid in self.pending or pid in self.deferred:
+                raise ValueError('Pause o projeto e aguarde o encerramento da tentativa antes de excluir.')
+            c.execute('BEGIN IMMEDIATE')
+            p=c.execute('SELECT name,status FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            if confirmation!=p['name']: raise ValueError('Digite exatamente o nome do projeto para confirmar.')
+            if p['status'] in ('Na fila','Executando','Pausando','Aguardando recuperação') or c.execute("SELECT 1 FROM attempts WHERE project=? AND status='Executando'",(pid,)).fetchone():
+                raise ValueError('Aguarde a finalização da execução antes de excluir.')
+            # Existing databases use non-cascading and self-referential foreign keys.
+            # Defer checks to commit; rollback atomically if any relation remains.
+            c.execute('PRAGMA defer_foreign_keys=ON')
+            c.execute('DELETE FROM attempt_feedback WHERE attempt IN (SELECT id FROM attempts WHERE project=?) OR feedback IN (SELECT id FROM user_feedback WHERE project=?)',(pid,pid))
+            for table in ('routing_decisions','provider_calls','messages','agent_sessions','agents','model_layout','user_feedback','goal_revisions','attempts','source_snapshots'):
+                c.execute('DELETE FROM '+table+' WHERE project=?',(pid,))
+            c.execute('DELETE FROM projects WHERE id=?',(pid,))
+            c.commit()
+            self.retry_counts.pop(pid,None); self.recovery_counts.pop(pid,None)
+        return {'ok':True,'id':pid}
+
     def set_model_position(self,pid,key,x,y):
         if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud)\|[A-Za-z0-9_./:-]{1,150}',key):
             raise ValueError('Modelo inválido')
@@ -1046,6 +1077,10 @@ class Engine:
                     permitted=[provider for provider in self.providers.models if (provider=='ollama' or p['remote']) and (not p['free_only'] or provider in ('ollama','openrouter'))]
                     if not any(self.providers.available(provider) and self.providers.candidates(provider,'Planejador',p['done']) for provider in permitted):
                         reason='Nenhum modelo textual elegível; confira os motores antes de iniciar'
+                    elif isinstance(self.providers,Providers):
+                        now=time.monotonic()
+                        if not any(self.providers.available(provider) and provider not in self.auth_blocked and self.cooldowns.get(provider,0)<=now and any(self.model_cooldowns.get((provider,m),0)<=now for m in self.providers.candidates(provider,'Planejador',p['done'])) for provider in permitted):
+                            reason='Motores elegíveis em espera ou suspensos. Use Verificar antes de iniciar; aguarde ou corrija a configuração.'
                 if reason: skipped.append({'id':pid,'reason':reason}); continue
                 c.execute("UPDATE projects SET status='Na fila' WHERE id=?",(pid,))
                 started.append(pid)
@@ -1075,7 +1110,7 @@ class Engine:
                 elif p['free_only'] and provider not in ('ollama','openrouter'): reason='Modo gratuito conservador'
                 elif not self.providers.available(provider): reason='Modelo ou credencial ausente'
                 elif provider in self.auth_blocked: reason='Credencial suspensa'
-                elif self.cooldowns.get(provider,0)>now: reason='Provedor em espera'
+                elif self.cooldowns.get(provider,0)>now: reason='Provedor em espera por '+str(max(1,math.ceil(self.cooldowns[provider]-now)))+' s'
                 if reason:
                     excluded.append({'provider':provider,'reason':reason}); continue
                 if hasattr(self.providers,'model_capability'):
@@ -1087,7 +1122,7 @@ class Engine:
                     if p['free_only'] and provider=='openrouter' and not gateway_model_allowed(provider,model):
                         excluded.append({'provider':provider,'model':model,'reason':'Fora da rota gratuita'})
                     elif self.model_cooldowns.get((provider,model),0)>now:
-                        excluded.append({'provider':provider,'model':model,'reason':'Modelo em espera'})
+                        excluded.append({'provider':provider,'model':model,'reason':'Modelo em espera por '+str(max(1,math.ceil(self.model_cooldowns[(provider,model)]-now)))+' s'})
                     else: eligible.append({'provider':provider,'model':model})
             warnings=[]
             if not eligible: warnings.append('Nenhum candidato atualmente elegível; revise os motores.')
@@ -1272,7 +1307,10 @@ class Engine:
                 success=[max(0,x['seconds']) for x in rows if x['status']=='Respondido' and x['seconds'] is not None]
                 stats[model]={'samples':len(rows),'responses':len(success),'rate':len(success)/len(rows) if rows else 0,
                     'seconds':sum(success)/len(success) if success else None}
-            if any(v['samples']<3 for v in stats.values()):
+            if isinstance(self.providers,Providers):
+                policy='estabilidade'
+                ranked=[m for _,m in self._prioritize_local_health(p,[('ollama',m) for m in models])]
+            elif any(v['samples']<3 for v in stats.values()):
                 policy='calibracao'
                 ranked=sorted(models,key=lambda m:stats[m]['samples'])
             elif (p['done']+1)%5==0:
@@ -1285,12 +1323,38 @@ class Engine:
                 (p['id'],aid,'Planejador',policy,json.dumps(ranked,ensure_ascii=False),json.dumps(stats,ensure_ascii=False),time.time()))
         return ranked
 
+    def _prioritize_local_health(self,p,choices):
+        # Historical successes from this project beat blind exploration; do not
+        # permanently ban a model solely because an earlier machine timed out.
+        if not isinstance(self.providers,Providers): return choices
+        models=[m for provider,m in choices if provider=='ollama']
+        if len(models)<2: return choices
+        with self.db() as c:
+            stats={}
+            for model in models:
+                rows=c.execute("SELECT status,finished-started AS seconds FROM provider_calls WHERE project=? AND provider='ollama' AND model=? AND status IN ('Respondido','Falhou') ORDER BY id DESC LIMIT 20",(p['id'],model)).fetchall()
+                good=[r['seconds'] for r in rows if r['status']=='Respondido' and r['seconds'] is not None]
+                stats[model]=(len(good),len(rows),sum(good)/len(good) if good else float('inf'))
+        def score(m):
+            good,n,latency=stats[m]
+            profile=self.providers.profile(m)
+            benchmark=profile.get('benchmark') or {}
+            weight={'Leve':0,'Médio':1,'Desconhecido':2,'Pesado':3,'Muito pesado':4}.get(profile['weight'],2)
+            if good: tier=0
+            elif benchmark.get('ok') is True: tier=1
+            elif n or benchmark.get('ok') is False: tier=3
+            else: tier=2
+            return (tier, -(good/n) if n else 0, weight, latency)
+        ranked=iter(sorted(models,key=score))
+        return [(provider,next(ranked) if provider=='ollama' else model) for provider,model in choices]
+
     def provider_status(self):
         with self.lock:
             result={p:{'model':m,'configured':self.providers.available(p),'cooldown_seconds':max(0,round(self.cooldowns.get(p,0)-time.monotonic()))} for p,m in self.providers.models.items()}
             for provider in result:
                 result[provider]['auth_blocked']=provider in self.auth_blocked
                 result[provider]['busy']=bool(self.provider_slots.get(provider) and self.provider_slots[provider].locked())
+            result['ollama']['model_cooldowns']={m:max(0,round(t-time.monotonic())) for (provider,m),t in self.model_cooldowns.items() if provider=='ollama' and t>time.monotonic()}
             result['ollama']['models']=getattr(self.providers,'local_models',[self.providers.models.get('ollama','')])
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
@@ -1336,6 +1400,8 @@ class Engine:
         if role=='Planejador' and p['adaptive_routing']:
             ranked=iter(self._rank_local_planners(p,aid,[model for provider,model in choices if provider=='ollama']))
             choices=[(provider,next(ranked) if provider=='ollama' else model) for provider,model in choices]
+        else:
+            choices=self._prioritize_local_health(p,choices)
         if p['free_only']: choices=[(pname,m) for pname,m in choices if pname=='ollama' or (pname=='openrouter' and gateway_model_allowed(pname,m))]
         if p['remote'] and p['parallel_experts'] and role not in ROLES:
             with self.db() as c:
@@ -1431,7 +1497,14 @@ class Engine:
                             else: self.rate_wait.pop(provider,None)
                     with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
                     if not isinstance(e,ProviderError): raise
-                    if provider=='ollama' and kind in ('busy','uncertain'): skip_local=True
+                    if provider=='ollama' and kind in ('busy','uncertain'):
+                        skip_local=True
+                        # Timeout is not proof the server stopped. Across manual
+                        # retries/projects, avoid immediately piling on more work.
+                        with self.lock:
+                            self.cooldowns[provider]=max(self.cooldowns.get(provider,0),time.monotonic()+60)
+                            if kind=='uncertain':
+                                self.model_cooldowns[(provider,model)]=time.monotonic()+300
                     if kind=='review_format' and not review_retried:
                         review_retried=True
                         context=base_context+'\nCorreção de formato: devolva um único objeto JSON válido, sem texto fora dele, com accepted booleano e reason, next, summary como textos não vazios. Não aprove automaticamente.'
