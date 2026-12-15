@@ -123,6 +123,18 @@ def main():
             req=urllib.request.Request(base_url+'api/projects',headers={'X-Infinity-Token':token})
             with urllib.request.urlopen(req,timeout=10) as response:
                 if not isinstance(json.load(response),list): raise RuntimeError('API local inválida')
+            # Isolated fixture, never use a real credential for installation smoke tests.
+            if '--installer-credential-write' in sys.argv or '--installer-credential-read' in sys.argv:
+                fixture=Engine(DATA/'installer-credential-smoke.sqlite3')
+                try:
+                    expected='dummy-install-smoke-not-an-api-key'
+                    if '--installer-credential-write' in sys.argv:
+                        fixture.configure_providers({'keys':{'openai':expected,'gemini':expected+'-two'},'local_models':['fixture:1'],'remote_models':{'openai':['fixture-model']}})
+                    elif fixture.providers.keys['openai']!=expected or fixture.providers.keys['gemini']!=expected+'-two' or fixture.providers.local_models!=['fixture:1'] or fixture.providers.remote_models['openai']!=['fixture-model'] or not fixture.provider_status()['openai']['credential_saved']:
+                        raise RuntimeError('Instalação não preservou credenciais e modelos protegidos')
+                    if expected.encode() in Path(fixture.path).read_bytes(): raise RuntimeError('Credencial de teste não protegida')
+                finally:
+                    fixture.pool.shutdown(wait=True)
             (DATA/'self-test.json').write_text(json.dumps({'ok':True,'ui_assets':True,'local_api':True,'webview_import':True}),encoding='utf-8')
         elif '--browser' in sys.argv:
             webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
