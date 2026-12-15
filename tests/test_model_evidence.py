@@ -5,6 +5,22 @@ from engine import Engine, Providers, ProviderError, http_error, openai_text, ge
 from model_evidence import ModelEvidence, POSITIVE_TTL
 
 class EvidenceTests(unittest.TestCase):
+    def test_database_released_after_initialization_and_write(self):
+        import sqlite3
+        connections=[]
+        connect=sqlite3.connect
+        def tracked(*args,**kwargs):
+            con=connect(*args,**kwargs); connections.append(con); return con
+        with tempfile.TemporaryDirectory() as tmp:
+            db=Path(tmp)/'evidence.sqlite'
+            with patch('model_evidence.sqlite3.connect',side_effect=tracked):
+                cache=ModelEvidence(db)
+                cache.put(('ollama','localhost','fixture'),'probe',True)
+            self.assertEqual(len(connections),2)
+            for con in connections:
+                with self.assertRaises(sqlite3.ProgrammingError): con.execute('SELECT 1')
+            db.rename(Path(tmp)/'renamed.sqlite')
+
     def test_metadata_survives_restart_and_credentials_are_scoped(self):
         with tempfile.TemporaryDirectory() as tmp:
             db=Path(tmp)/'data.db'
