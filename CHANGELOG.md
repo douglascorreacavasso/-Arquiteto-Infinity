@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.26.0 — Checkpoint e correção Windows
+- Reaproveita respostas de tentativas com limite temporário quando o contexto permanece idêntico; sempre solicita nova revisão.
+- Proveniência original, sem reservas artificiais de chamadas, sem partículas falsas, verificação no ZIP e histórico.
+- Fecha conexões SQLite do módulo de evidências; amplia CI para Windows e Linux.
+- Seis novos testes de checkpoint, invalidação, paralelismo, origem e fechamento de banco.
+
 ## 0.25.0 — Recuperação de limites temporários
 - Retentativas técnicas opcionais (0–3 por ciclo), sem ocupar trabalhador durante cooldown e com retorno à fila justa.
 - Preserva progresso, orçamento e autorização. Pausa e encerramento cancelam espera. Erros de cobrança explícita, credencial e modalidade não acionam recuperação por si sós.
