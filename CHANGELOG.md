@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 0.15.0 — Preferências e descoberta consistente
+- Persistência opcional de modelos/endereço sem credenciais, remoção explícita e migração do banco.
+- Invalidação do catálogo ao trocar servidor, contagem de seleção, limpeza de senhas do diálogo e escolha remota sem identificadores presumidos.
+
 ## 0.14.0 — Recuperação do revisor e exportação visível
 - Validação do JSON de revisão antes de aceitar a chamada, fallback e retentativa de formato limitada; não inventa aprovação.
 - Exportação atômica do relatório, mensagens persistentes de sucesso/falha, acesso às pastas e cópia da auditoria/relatório.

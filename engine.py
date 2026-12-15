@@ -310,6 +310,15 @@ class Providers:
         self.endpoint=endpoint; self.local_models=pool; self.models=models; self.remote_models=remote
         for p in self.keys:
             if data.get('keys',{}).get(p): self.keys[p]=str(data['keys'][p]).strip()
+    def preferences(self):
+        # Explicit allowlist: no keys, probe identities, requests or conversations.
+        return {'endpoint':self.endpoint,'local_models':list(self.local_models),'remote_models':{p:list(v) for p,v in self.remote_models.items()},'auto_local':self.auto_local}
+    def restore_preferences(self,data):
+        if not isinstance(data,dict) or set(data)!={'endpoint','local_models','remote_models','auto_local'}:
+            raise ValueError('Preferências inválidas')
+        if type(data['auto_local']) is not bool or not isinstance(data['remote_models'],dict) or set(data['remote_models'])!=set(self.keys):
+            raise ValueError('Preferências inválidas')
+        self.configure(data)
     def available(self,p): return bool(self.models.get(p) and (p=='ollama' or self.keys.get(p)))
     def call(self,p,system,prompt,model=None,images=None):
         model=model or self.models[p]
@@ -337,6 +346,7 @@ class Providers:
 class Engine:
     def __init__(self, path, providers=None):
         self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.history_budget=12000; self.session_budget=48000
+        self.remember_models=False; self.preference_warning=''
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT NOT NULL,goal TEXT NOT NULL,target INTEGER NOT NULL,remote INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'Pronto',done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '',created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY,project INTEGER NOT NULL,cycle INTEGER NOT NULL,status TEXT NOT NULL,started REAL NOT NULL,finished REAL,reason TEXT DEFAULT '',digest TEXT DEFAULT '',FOREIGN KEY(project) REFERENCES projects(id));
@@ -394,6 +404,34 @@ class Engine:
             END""")
             c.execute("UPDATE provider_calls SET status='Interrompido',finished=?,error='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),))
             c.execute("UPDATE attempts SET status='Interrompido',finished=?,reason='Encerramento anterior sem confirmação' WHERE status='Executando'",(time.time(),)); c.execute("UPDATE projects SET status='Pausado' WHERE status IN ('Executando','Na fila','Pausando')")
+            c.execute('CREATE TABLE IF NOT EXISTS motor_preferences(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)')
+            saved=c.execute('SELECT data FROM motor_preferences WHERE id=1').fetchone()
+            if saved and isinstance(self.providers,Providers):
+                try:
+                    self.providers.restore_preferences(json.loads(saved['data']))
+                    self.remember_models=True
+                except (ValueError,TypeError,AttributeError):
+                    self.preference_warning='Preferências locais inválidas; configure novamente. Projetos preservados.'
+    def configure_providers(self,data):
+        if not isinstance(data,dict): raise ValueError('Configuração inválida')
+        remember=data.get('remember_models',self.remember_models)
+        if type(remember) is not bool: raise ValueError('Opção de persistência inválida')
+        with self.lock:
+            if self.active or self.testing: raise ValueError('Pause os projetos e aguarde diagnósticos antes de alterar motores')
+            before=self.providers.preferences()
+            old_keys=dict(self.providers.keys)
+            try:
+                self.providers.configure(data)
+                with self.db() as c:
+                    if remember:
+                        c.execute('INSERT INTO motor_preferences(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',(json.dumps(self.providers.preferences(),ensure_ascii=False),))
+                    else:
+                        c.execute('DELETE FROM motor_preferences WHERE id=1')
+            except Exception:
+                self.providers.restore_preferences(before)
+                self.providers.keys=old_keys
+                raise
+            self.remember_models=remember; self.preference_warning=''
     @contextmanager
     def db(self):
         c=sqlite3.connect(self.path,timeout=15); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=15000')
@@ -717,6 +755,8 @@ class Engine:
             result['ollama']['models']=getattr(self.providers,'local_models',[self.providers.models.get('ollama','')])
             result['ollama']['endpoint']=getattr(self.providers,'endpoint','http://127.0.0.1:11434')
             result['ollama']['auto_local']=getattr(self.providers,'auto_local',False)
+            result['ollama']['remember_models']=self.remember_models
+            result['ollama']['preference_warning']=self.preference_warning
             if hasattr(self.providers,'profile'): result['ollama']['profiles']=[self.providers.profile(n) for n in result['ollama']['models']]
             for p in self.providers.models:
                 if p=='ollama': continue
@@ -724,6 +764,7 @@ class Engine:
                 identity=getattr(self.providers,'probe_identity',{}).get(p)
                 current=(self.providers.models[p],hashlib.sha256(getattr(self.providers,'keys',{}).get(p,'').encode()).hexdigest())
                 result[p]['probe']=getattr(self.providers,'probes',{}).get(p) if identity==current else None
+                result[p]['credential_present']=bool(getattr(self.providers,'keys',{}).get(p))
             return result
 
     def _answer(self,p,aid,role,context,used=None,images=None):

@@ -84,9 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/test-remote':
                 with engine.diagnostic(): result=engine.providers.test_remote(d['provider'],d['model'],d.get('key',''))
             elif path=='/api/config':
-                with engine.lock:
-                    if engine.active or engine.testing: raise ValueError('Pause os projetos e aguarde diagnósticos antes de alterar motores')
-                    engine.providers.configure(d)
+                engine.configure_providers(d)
                 result={'ok':True}
             elif path=='/api/open-output':
                 kind=d.get('kind')
