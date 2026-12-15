@@ -1,5 +1,6 @@
 """Persistent, bounded evidence of text compatibility; never stores credentials or prompts."""
 import sqlite3, threading, time
+from contextlib import closing
 
 POSITIVE_TTL=7*86400
 MAX_RECORDS=10000
@@ -11,7 +12,7 @@ class ModelEvidence:
         self.records={}
         self.warning=''
         if path is not None:
-            with sqlite3.connect(path,timeout=15) as c:
+            with closing(sqlite3.connect(path,timeout=15)) as c, c:
                 c.execute("""CREATE TABLE IF NOT EXISTS model_evidence(
                     provider TEXT NOT NULL, scope TEXT NOT NULL, model TEXT NOT NULL,
                     source TEXT NOT NULL, eligible INTEGER NOT NULL CHECK(eligible IN (0,1)),
@@ -45,7 +46,7 @@ class ModelEvidence:
                 self.records.pop(oldest,None)
             if self.path is not None:
                 try:
-                    with sqlite3.connect(self.path,timeout=15) as c:
+                    with closing(sqlite3.connect(self.path,timeout=15)) as c, c:
                         c.execute("""INSERT INTO model_evidence VALUES(?,?,?,?,?,?,?)
                             ON CONFLICT(provider,scope,model) DO UPDATE SET source=excluded.source,
                             eligible=excluded.eligible,vision=excluded.vision,observed=excluded.observed""",
