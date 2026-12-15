@@ -651,4 +651,80 @@ class Test(unittest.TestCase):
         self.assertEqual(p.remote_models['openai'],['gpt-test'])
         self.assertEqual(p.remote_models['groq'],[])
         self.assertNotIn('keys',p.preferences())
+    def test_goal_edit_preserves_history_and_applies_to_next_cycle(self):
+        p=self.make(target=3); q=self.make()
+        self.assertTrue(self.e.cycle(p))
+        old=self.e.detail(p)
+        r=self.e.edit_goal(p,'Novo objetivo detalhado',0)
+        self.assertEqual(r,{'revision':1,'target':3,'changed':True})
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['done'],1)
+        self.assertEqual(d['messages'],old['messages'])
+        self.assertEqual(d['attempts'][0]['goal_revision'],0)
+        self.assertEqual(self.e.detail(q)['project']['goal'],'Investigar arquitetura')
+        self.assertTrue(self.e.cycle(p))
+        self.assertIn('Objetivo: Novo objetivo detalhado',self.fake.prompts[3][1])
+        self.assertEqual(self.e.detail(p)['attempts'][0]['goal_revision'],1)
+        self.assertIn('Investigar arquitetura',self.e.export(p))
+        self.assertIn('Histórico de edições do objetivo',self.e.export(p))
+        with self.assertRaises(ValueError): self.e.edit_goal(p,'Texto desatualizado',0)
+        with self.assertRaises(ValueError): self.e.edit_goal(p,' ',1)
+        self.assertFalse(self.e.edit_goal(p,'Novo objetivo detalhado',1)['changed'])
+
+    def test_goal_edit_during_last_cycle_keeps_attempt_snapshot(self):
+        p=self.make(target=1); original=self.fake.call; changes=[]
+        def call(provider,system,prompt):
+            if not changes:
+                changes.append(self.e.edit_goal(p,'Objetivo revisado ao vivo',0))
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(changes[0]['target'],2)
+        self.assertEqual(self.e.detail(p)['attempts'][0]['goal_revision'],0)
+        self.assertNotIn('Objetivo: Objetivo revisado ao vivo',self.fake.prompts[1][1])
+        self.assertTrue(self.e.cycle(p))
+        self.assertIn('Objetivo: Objetivo revisado ao vivo',self.fake.prompts[3][1])
+
+    def test_goal_edit_completed_project_reopens_and_persists(self):
+        p=self.make(target=1);self.e.start(p);self.wait_worker(p)
+        self.assertTrue(self.e.final_report(p)['final'])
+        self.e.edit_goal(p,'Novo requisito',0)
+        other=Engine(self.e.path,self.fake)
+        try:
+            d=other.detail(p)
+            self.assertEqual(d['project']['status'],'Pausado')
+            self.assertEqual(d['project']['goal'],'Novo requisito')
+            self.assertEqual(d['project']['done'],1)
+            self.assertEqual(d['project']['target'],2)
+            self.assertFalse(other.final_report(p)['final'])
+            self.assertEqual(len(d['goal_revisions']),2)
+        finally: other.pool.shutdown()
+
+    def test_near_duplicate_does_not_advance_cycle(self):
+        p=self.make(target=3); original=self.fake.call; n=[0]
+        base=' '.join('requisito'+str(i) for i in range(180))
+        def call(provider,system,prompt):
+            if 'Execute a análise' in system:
+                n[0]+=1; return base+' detalhe '+str(n[0])
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertFalse(self.e.cycle(p))
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
+        self.assertIn('quase repetida',self.e.detail(p)['attempts'][0]['reason'])
+        self.e.edit_goal(p,'Novo objetivo independente',0)
+        self.assertTrue(self.e.cycle(p))
+
+    def test_http400_skips_only_bad_model_in_other_roles(self):
+        p=self.make(True,target=2);original=self.fake.call;attempted=[]
+        self.fake.candidates=lambda provider,role,cycle:['bad','good'] if provider=='gemini' else ['fixture']
+        def call_model(provider,model,system,prompt):
+            attempted.append((provider,model))
+            if provider=='gemini' and model=='bad': raise ProviderError('HTTP 400','request')
+            return original(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.fake.fail={'openai'}
+        self.assertTrue(self.e.cycle(p));self.assertTrue(self.e.cycle(p))
+        self.assertEqual(attempted.count(('gemini','bad')),1)
+        self.assertIn(('gemini','good'),attempted)
 if __name__=='__main__': unittest.main()
