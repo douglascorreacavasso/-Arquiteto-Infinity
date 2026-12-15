@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.21.0 — Fila justa de projetos
+- Escalonador por tentativa, até dois projetos ativos simultaneamente, prioridade persistente e envelhecimento por alocações para evitar inanição.
+- Pesquisa, posições de fila, central de seleção e início/pausa em lote; preserva limites e permissões de cada projeto.
+- Pausa imediata para projetos aguardando, cooperativa após a tentativa para projetos em execução. Reinício seguro em estado pausado.
+- Cinco testes adicionais, incluindo 50 projetos e 54 ciclos com fixtures e threads reais; nenhuma chamada a APIs externas.
+
 ## 0.20.0 — Catálogos e seleção em lote
 - Integra correções pendentes de descoberta local: API/CLI, origem por modelo, distinção de catálogo vazio/indisponível e teste CLI-only.
 - Busca e filtros locais; catálogo remoto pesquisável com seleção em lote em todos os 11 provedores remotos, limite de 32 modelos por provedor.
