@@ -10,6 +10,9 @@ on:
       - 'tests/**'
       - 'requirements.txt'
       - 'VERSION'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'docs/arquitetura.md'
       - '.github/workflows/windows-installer.yml'
 permissions:
   contents: write
