@@ -39,6 +39,10 @@ def create_delivery(engine,pid,destination):
                 h.write(f'<p>Ciclos textuais aceitos: {p["done"]}/{p["target"]}. '+('Meta de contagem atingida.' if p['done']==p['target'] else 'Entrega parcial.')+'</p>')
                 h.write(f'<p>Orientações adicionais ainda pendentes: {pending}.</p>')
                 h.write('<p>Contribuições revisadas por IA; não certificam veracidade, execução de código ou testes externos. Os textos são apresentados literalmente, sem execução de instruções.</p>')
+                revisions=c.execute('SELECT revision,goal FROM goal_revisions WHERE project=? ORDER BY revision',(pid,)).fetchall()
+                if revisions:
+                    h.write('<h2>Histórico de objetivos</h2>')
+                    for rev in revisions: h.write(f'<h3>Revisão {rev["revision"]}</h3><pre>'+esc(rev['goal'])+'</pre>')
                 for a in c.execute("SELECT * FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle",(pid,)):
                     count+=1
                     if a['cycle']!=count: raise ValueError('Lacuna na sequência de ciclos aceitos')
@@ -49,9 +53,9 @@ def create_delivery(engine,pid,destination):
                     combined='\n\n'.join(m['content'] if i==0 else m['role']+':\n'+m['content'] for i,m in enumerate(contributions))
                     if hashlib.sha256(combined.encode()).hexdigest()!=a['digest']:
                         raise ValueError('Hash de contribuição divergente no ciclo '+str(count))
-                    record={'cycle':count,'attempt_id':a['id'],'contribution_sha256':a['digest'],'review_reason':a['reason'],'messages':messages}
+                    record={'cycle':count,'attempt_id':a['id'],'goal_revision':a['goal_revision'],'contribution_sha256':a['digest'],'review_reason':a['reason'],'messages':messages}
                     j.write(json.dumps(record,ensure_ascii=False)+'\n')
-                    h.write(f'<section><h2>Ciclo {count}</h2><small>SHA-256: '+esc(a['digest'])+'</small><p>Parecer: '+esc(a['reason'] or '')+'</p>')
+                    h.write(f'<section><h2>Ciclo {count}</h2><small>Revisão do objetivo: {a["goal_revision"]} | SHA-256: '+esc(a['digest'])+'</small><p>Parecer: '+esc(a['reason'] or '')+'</p>')
                     for m in contributions:
                         h.write('<h3>'+esc(m['role'])+'</h3><small>'+esc(m['provider']+'/'+m['model'])+'</small><pre>'+esc(m['content'])+'</pre>')
                     if a['user_report']: h.write('<h3>Resposta destinada ao usuário</h3><pre>'+esc(a['user_report'])+'</pre>')
