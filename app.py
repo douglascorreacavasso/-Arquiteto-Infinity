@@ -83,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/free-only': engine.set_free_only(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
+            elif path=='/api/flexible-routing': engine.set_flexible_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/recovery-limit': engine.set_recovery_limit(int(d['id']),d['value']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
