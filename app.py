@@ -83,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/free-only': engine.set_free_only(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
+            elif path=='/api/recovery-limit': engine.set_recovery_limit(int(d['id']),d['value']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
             elif path=='/api/remote-models': result=engine.providers.discover_remote(d['provider'],d.get('key',''))
@@ -149,5 +150,5 @@ def main():
             import webview
             webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650)); webview.start(gui='edgechromium' if os.name=='nt' else None)
     except KeyboardInterrupt: pass
-    finally: engine.closed=True; server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
+    finally: engine.close_recovery(); server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
 if __name__=='__main__': main()
