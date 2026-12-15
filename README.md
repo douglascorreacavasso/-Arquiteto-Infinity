@@ -114,3 +114,14 @@ O painel distingue ciclos aceitos para o objetivo atual e ciclos históricos, co
 
 ## 0.25.0 — Recuperação automática de limites temporários
 No espaço de trabalho, escolha de 0 a 3 tentativas de recuperação por ciclo (padrão desativado). Quando todas as alternativas de um papel falham e existe um provedor temporariamente limitado (HTTP 429 sem indicação explícita de cobrança/cota esgotada), a tentativa permanece auditada e o projeto entra em Aguardando recuperação. Libera sua vaga de execução, respeita o período de espera do provedor (mínimo de 60 segundos, máximo de 24 horas para retomada automática) e retorna à fila normal. Uma alternativa funcional é preferida à espera. A central mostra quantos projetos estão em recuperação; o projeto mostra a contagem regressiva e o número de tentativas. Pausar cancela a espera. O orçamento permanece cumulativo, não se conta ciclo sem aprovação, e retentar refaz a tentativa textual, não apenas o papel interrompido. Credenciais inválidas, cobrança explícita, modelos incompatíveis e erros genéricos não disparam recuperação por si sós. Ao fechar ou reiniciar, a execução fica pausada; não há retomada externa ao aplicativo. Nenhuma permissão, chave, modelo ou configuração anterior é alterada. A classificação de 429 depende do erro informado pelo provedor; não comprova gratuidade.
+
+## Organização física do repositório
+
+- `programa/nucleo/`: aplicativo Python e motores.
+- `programa/interface/`: interface HTML/CSS/JS.
+- `scripts/`: iniciadores de desenvolvimento; não são instaladores para usuários finais.
+- `packaging/`: receita de build e homologação.
+- `tests/`: regressões.
+- `ArquitetoInfinity-Setup.exe`: instalador oficial único já existente na raiz. Identificador e pasta de dados preservados.
+
+Para desenvolvimento, configure PYTHONPATH=programa/nucleo antes dos testes; use `scripts/ABRIR_WINDOWS.bat` para abrir o código-fonte. Para uso normal, baixe o EXE.
