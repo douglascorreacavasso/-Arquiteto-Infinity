@@ -727,4 +727,64 @@ class Test(unittest.TestCase):
         self.assertTrue(self.e.cycle(p));self.assertTrue(self.e.cycle(p))
         self.assertEqual(attempted.count(('gemini','bad')),1)
         self.assertIn(('gemini','good'),attempted)
+    def test_parallel_experts_overlap_across_providers_and_export(self):
+        import threading
+        from deliveries import create_delivery
+        self.fake.models=dict(self.fake.models,nvidia='fixture',sambanova='fixture')
+        p=self.e.create('Projeto','Objetivo',1,True,team='software')
+        self.e.set_parallel_experts(p,True)
+        original=self.fake.call; barrier=threading.Barrier(2); seen=[]
+        def call(provider,system,prompt):
+            if 'independentemente; o revisor' in prompt:
+                seen.append(provider)
+                barrier.wait(timeout=5)
+                return 'Contribuição independente '+provider
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(set(seen),{'nvidia','sambanova'})
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
+        self.assertEqual(self.e.detail(p)['call_counts'],{'Respondido':5})
+        result=create_delivery(self.e,p,Path(self.tmp.name)/'out')
+        self.assertEqual(result['accepted_cycles'],1)
+
+    def test_parallel_same_provider_is_serialized(self):
+        import threading
+        self.fake.models={'ollama':'fixture','openai':'fixture'}
+        p=self.e.create('Projeto','Objetivo',1,True,team='software')
+        self.e.set_parallel_experts(p,True)
+        original=self.fake.call; lock=threading.Lock(); active=[0]; peak=[0]; seen=[]
+        def call(provider,system,prompt):
+            if 'independentemente; o revisor' in prompt:
+                with lock:
+                    active[0]+=1;peak[0]=max(peak[0],active[0]);seen.append(provider)
+                time.sleep(.08)
+                with lock: active[0]-=1
+                return 'Resposta '+system
+            return original(provider,system,prompt)
+        self.fake.call=call
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(seen,['openai','openai'])
+        self.assertEqual(peak[0],1)
+
+    def test_parallel_preserves_budget_and_local_privacy(self):
+        q=self.make()
+        with self.assertRaises(ValueError): self.e.set_parallel_experts(q,True)
+        p=self.e.create('Projeto','Objetivo',1,True,team='software',call_limit=3)
+        self.e.set_parallel_experts(p,True)
+        self.assertFalse(self.e.cycle(p))
+        d=self.e.detail(p)
+        self.assertEqual(d['project']['calls_reserved'],3)
+        self.assertEqual(d['project']['done'],0)
+        self.assertEqual(d['call_counts'],{'Respondido':3})
+        self.assertFalse(d['project']['free_only'])
+        with self.assertRaises(ValueError): self.e.set_parallel_experts(p,1)
+
+    def test_parallel_free_only_preserves_provider_restriction(self):
+        self.fake.models=dict(self.fake.models,nvidia='fixture',sambanova='fixture',openrouter='openrouter/free')
+        p=self.e.create('Projeto','Objetivo',1,True,team='software')
+        self.e.set_parallel_experts(p,True); self.e.set_free_only(p,True)
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(set(self.fake.calls),{'ollama','openrouter'})
+        self.assertEqual(self.e.detail(p)['project']['parallel_experts'],1)
 if __name__=='__main__': unittest.main()
