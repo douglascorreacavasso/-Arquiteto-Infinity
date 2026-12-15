@@ -57,6 +57,7 @@ def http_error(e):
         return ProviderError('Contexto excedido','context')
     if any(x in detail for x in ('insufficient_quota','credit balance is too low','billing_hard_limit','billing_not_active')):
         return ProviderError('Cota ou créditos esgotados','quota',max(3600,delay))
+    if e.code==400: return ProviderError('HTTP 400: solicitação rejeitada; confira modelo e parâmetros','request')
     if e.code==401: return ProviderError('HTTP 401: credencial inválida ou expirada','auth')
     if e.code==402: return ProviderError('HTTP 402: pagamento ou créditos necessários','quota',max(3600,delay))
     return ProviderError(f'HTTP {e.code}','rate' if e.code==429 else '',delay)
@@ -73,6 +74,15 @@ def parse_review(text):
     if not isinstance(verdict,dict) or type(verdict.get('accepted')) is not bool or any(not isinstance(verdict.get(k),str) or not verdict[k].strip() for k in ('reason','next','summary')):
         raise ProviderError('Parecer inválido: faltam campos obrigatórios ou tipos corretos','review_format')
     return verdict
+
+def contribution_similarity(a,b):
+    # Conservative lexical signal; not semantic equivalence or quality.
+    def shingles(text):
+        words=re.findall(r'[^\W_]+',text.casefold())
+        if len(words)<120: return set()
+        return {tuple(words[i:i+5]) for i in range(len(words)-4)}
+    x,y=shingles(a),shingles(b)
+    return len(x&y)/len(x|y) if x and y else 0.0
 
 def response_object(data):
     if not isinstance(data,dict): raise ProviderError('Resposta do motor em formato inválido','malformed')
@@ -387,7 +397,7 @@ class Providers:
 
 class Engine:
     def __init__(self, path, providers=None, vault=None):
-        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.history_budget=12000; self.session_budget=48000
+        self.path=str(path); self.providers=providers or Providers(); self.lock=threading.RLock(); self.pool=ThreadPoolExecutor(max_workers=2); self.active=set(); self.testing=False; self.closed=False; self.cooldowns={}; self.auth_blocked=set(); self.model_cooldowns={}; self.history_budget=12000; self.session_budget=48000
         self.remember_models=True; self.preference_warning=''
         self.vault=vault if vault is not None else WindowsVault()
         self.stored_keys={}; self.credential_warning=''; self.vault_locked=False
@@ -434,6 +444,13 @@ class Engine:
                 c.execute('ALTER TABLE projects ADD COLUMN archive_recall INTEGER NOT NULL DEFAULT 0 CHECK(archive_recall IN (0,1))')
             if 'adaptive_routing' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN adaptive_routing INTEGER NOT NULL DEFAULT 0 CHECK(adaptive_routing IN (0,1))')
+            if 'goal_revision' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
+                c.execute('ALTER TABLE projects ADD COLUMN goal_revision INTEGER NOT NULL DEFAULT 0')
+            if 'goal_revision' not in {x['name'] for x in c.execute('PRAGMA table_info(attempts)')}:
+                c.execute('ALTER TABLE attempts ADD COLUMN goal_revision INTEGER NOT NULL DEFAULT 0')
+            c.execute("""CREATE TABLE IF NOT EXISTS goal_revisions(
+                project INTEGER NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
+                goal TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(project,revision))""")
             if 'free_only' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
                 c.execute('ALTER TABLE projects ADD COLUMN free_only INTEGER NOT NULL DEFAULT 0 CHECK(free_only IN (0,1))')
             if 'repo_url' not in {x['name'] for x in c.execute('PRAGMA table_info(projects)')}:
@@ -514,6 +531,7 @@ class Engine:
                 if key!=old_keys.get(provider):
                     self.auth_blocked.discard(provider)
                     self.cooldowns.pop(provider,None)
+            self.model_cooldowns.clear()
             self.remember_models=remember; self.preference_warning=''
     @contextmanager
     def db(self):
@@ -533,6 +551,25 @@ class Engine:
         with self.db() as c:
             pid=c.execute('INSERT INTO projects(name,goal,target,remote,created,auto_retries,call_limit,repo_url) VALUES(?,?,?,?,?,?,?,?)',(name,goal,target,int(remote),time.time(),auto_retries,call_limit,repo_url)).lastrowid
             c.executemany('INSERT INTO agents(project,role,instructions) VALUES(?,?,?)',[(pid,r,s) for r,s in {**ROLES,**TEAM_PRESETS[team]}.items()]); return pid
+    def edit_goal(self,pid,goal,expected_revision):
+        if not isinstance(goal,str) or not goal.strip() or len(goal)>30000: raise ValueError('Objetivo inválido (até 30.000 caracteres)')
+        if type(expected_revision) is not int or expected_revision<0: raise ValueError('Revisão inválida')
+        goal=goal.strip()
+        with self.lock,self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
+            if not p: raise ValueError('Projeto inexistente')
+            if p['goal_revision']!=expected_revision: raise ValueError('Objetivo alterado em outra janela; reabra o editor')
+            if goal==p['goal']: return {'revision':expected_revision,'target':p['target'],'changed':False}
+            running=c.execute("SELECT max(cycle) FROM attempts WHERE project=? AND status='Executando'",(pid,)).fetchone()[0]
+            target=max(p['target'],p['done']+1,(running or 0)+1)
+            if target>1000000: raise ValueError('Não há espaço para nova revisão no teto de ciclos')
+            c.execute('INSERT OR IGNORE INTO goal_revisions VALUES(?,?,?,?)',(pid,expected_revision,p['goal'],p['created']))
+            revision=expected_revision+1
+            c.execute('INSERT INTO goal_revisions VALUES(?,?,?,?)',(pid,revision,goal,time.time()))
+            c.execute("UPDATE projects SET goal=?,goal_revision=?,target=?,status=CASE WHEN status='Concluído (texto)' THEN 'Pausado' ELSE status END WHERE id=?",(goal,revision,target,pid))
+        return {'revision':revision,'target':target,'changed':True}
+
     def set_repo(self,pid,url):
         url=github_repo(url)
         with self.lock,self.db() as c:
@@ -610,7 +647,7 @@ class Engine:
         with self.db() as c:
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            return {'project':dict(p),'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'model_layout':{x['model_key']:[x['x'],x['y']] for x in c.execute('SELECT model_key,x,y FROM model_layout WHERE project=?',(pid,))}, 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
+            return {'project':dict(p),'goal_revisions':[dict(x) for x in c.execute('SELECT revision,goal,created FROM goal_revisions WHERE project=? ORDER BY revision DESC LIMIT 20',(pid,))],'agents':[dict(x) for x in c.execute('SELECT * FROM agents WHERE project=?',(pid,))], 'attempts':[dict(x) for x in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id DESC LIMIT 100',(pid,))], 'messages':[dict(x) for x in c.execute('SELECT * FROM (SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 90) ORDER BY id',(pid,))], 'sessions':[dict(x) for x in c.execute("SELECT id,role,predecessor,opened,closed FROM agent_sessions WHERE project=? ORDER BY id DESC LIMIT 100",(pid,))], 'model_layout':{x['model_key']:[x['x'],x['y']] for x in c.execute('SELECT model_key,x,y FROM model_layout WHERE project=?',(pid,))}, 'feedback':[dict(x) for x in c.execute("""SELECT f.id,f.body,f.created,f.effective_cycle,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') AS included
                 FROM user_feedback f WHERE f.project=? ORDER BY f.id DESC LIMIT 100""",(pid,))], 'agent_activity':[dict(x) for x in c.execute("""SELECT pc.id,pc.attempt,pc.role,pc.provider,pc.model,pc.status,pc.started,pc.finished,pc.error,a.cycle FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND pc.id IN (SELECT max(id) FROM provider_calls WHERE project=? GROUP BY role) ORDER BY pc.id""",(pid,pid))], 'routing_decisions':[dict(x) for x in c.execute("SELECT id,attempt,role,policy,candidates,evidence FROM routing_decisions WHERE project=? ORDER BY id DESC LIMIT 10",(pid,))], 'provider_metrics':[dict(x) for x in c.execute("""SELECT provider,model,count(*) AS reserved,
                 sum(status='Respondido') AS responded,sum(status='Falhou') AS failed,
@@ -900,7 +937,7 @@ class Engine:
             with self.lock:
                 if provider in self.auth_blocked:
                     failures.append(f'{provider}: credencial suspensa após HTTP 401; configure uma chave válida'); continue
-                cooling=self.cooldowns.get(provider,0)>time.monotonic()
+                cooling=max(self.cooldowns.get(provider,0),self.model_cooldowns.get((provider,model),0))>time.monotonic()
             if cooling:
                 failures.append(f'{provider}: cooldown ativo'); continue
             t=time.monotonic()
@@ -916,6 +953,8 @@ class Engine:
             except Exception as e:
                 error=str(e) if isinstance(e,ProviderError) else 'Erro interno: '+type(e).__name__
                 kind=getattr(e,'kind','')
+                if provider!='ollama' and (kind=='request' or error=='HTTP 400'):
+                    with self.lock: self.model_cooldowns[(provider,model)]=time.monotonic()+300
                 if kind=='auth':
                     with self.lock: self.auth_blocked.add(provider)
                 if error=='HTTP 429' or kind in ('rate','quota'):
@@ -944,7 +983,7 @@ class Engine:
             c.execute('BEGIN IMMEDIATE')
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()); n=p['done']+1
             if n>p['target']: return False
-            aid=c.execute("INSERT INTO attempts(project,cycle,status,started) VALUES(?,?,'Executando',?)",(pid,n,time.time())).lastrowid
+            aid=c.execute("INSERT INTO attempts(project,cycle,status,started,goal_revision) VALUES(?,?,'Executando',?,?)",(pid,n,time.time(),p['goal_revision'])).lastrowid
             feedback=c.execute("""SELECT f.id,f.body,f.image_name,f.image_sha,f.max_cycle,f.resolved_cycle,
                 CASE WHEN (f.max_cycle>=? AND f.resolved_cycle=0) OR NOT EXISTS(SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') THEN 1 ELSE 0 END AS pending
                 FROM user_feedback f WHERE f.project=? AND f.effective_cycle<=? ORDER BY pending DESC,f.id DESC LIMIT 20""",(n,pid,n)).fetchall()
@@ -953,11 +992,12 @@ class Engine:
                 SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado') ORDER BY f.id""",(pid,n))]
             c.executemany('INSERT INTO attempt_feedback(attempt,feedback) VALUES(?,?)',[(aid,x['id']) for x in feedback])
             extras=[x[0] for x in c.execute('SELECT role FROM agents WHERE project=? ORDER BY rowid',(pid,)) if x[0] not in ROLES]
-            previous=c.execute("SELECT id,reason,status,cycle FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
+            previous=c.execute("SELECT id,reason,status,cycle,goal_revision FROM attempts WHERE project=? AND id<>? ORDER BY id DESC LIMIT 1",(pid,aid)).fetchone()
             rejected=[]
-            if previous and previous['status']=='Rejeitado' and previous['cycle']==n:
+            if previous and previous['status']=='Rejeitado' and previous['cycle']==n and previous['goal_revision']==p['goal_revision']:
                 rejected=c.execute("SELECT role,substr(content,1,1500) AS excerpt FROM messages WHERE attempt=? AND role<>'Planejador' AND role<>'Revisor' ORDER BY id",(previous['id'],)).fetchall()
         base=f'Objetivo: {p["goal"]}\nCiclo {n} de {p["target"]}.\nMemória anterior: {p["summary"] or "inicial"}\nÚltima auditoria: {previous["reason"] if previous else "nenhuma"}'
+        base+=f'\nRevisão do objetivo: {p["goal_revision"]}. O objetivo atual prevalece sobre memória de revisões antigas. Produza um avanço textual específico e verificável, não apenas uma nova lista de planos. Separe proposta de evidência real; não declare inspeção de código ou execução de testes sem evidência. Indique explicitamente bloqueios e dados faltantes.'
         if feedback:
             base+='\nOrientações adicionais do usuário (mais recentes têm prioridade sobre instruções anteriores incompatíveis):\n'+'\n'.join(
                 f"Pedido {x['id']}: {x['body'] if x['pending'] else x['body'][:1000]}"+(f" [Imagem: {x['image_name']}; se pendente, será enviada ao especialista multimodal. Não invente conteúdo visual.]" if x['image_sha'] else '') for x in reversed(feedback))
@@ -973,6 +1013,7 @@ class Engine:
                 contributions.append(role+':\n'+extra)
             combined='\n\n'.join(contributions)
             review_prompt=base+'\nPlano:\n'+plan+'\nContribuição:\n'+combined
+            review_prompt+='\nVerifique se há contribuição nova e concreta em relação à memória anterior. Rejeite mera repetição de planos; não confunda critérios ou testes propostos com resultados medidos.'
             if feedback or n>=p['target']:
                 unresolved=[x['id'] for x in feedback if x['max_cycle'] and not x['resolved_cycle']]
                 review_prompt+='\nInclua no JSON user_report (texto destinado ao usuário, resultados, ressalvas e pendências, sem inventar execução externa). Para os pedidos de revisão automática '+json.dumps(unresolved)+', inclua resolved_feedback (lista de IDs) somente se a contribuição demonstra que o pedido foi atendido no escopo textual. Não declare correção externa sem evidência.'
@@ -980,9 +1021,14 @@ class Engine:
             verdict=parse_review(review)
             digest=hashlib.sha256(combined.encode()).hexdigest()
             with self.db() as c:
-                duplicate=c.execute("SELECT 1 FROM attempts WHERE project=? AND status='Validado' AND digest=?",(pid,digest)).fetchone()
-                ok=verdict['accepted'] and not duplicate
-                reason='Contribuição idêntica a anterior' if duplicate else verdict['reason']
+                duplicate=c.execute("SELECT 1 FROM attempts WHERE project=? AND goal_revision=? AND status='Validado' AND digest=?",(pid,p['goal_revision'],digest)).fetchone()
+                similar=0.0
+                if verdict['accepted'] and not duplicate:
+                    for old in c.execute("SELECT id FROM attempts WHERE project=? AND goal_revision=? AND status='Validado' ORDER BY id DESC LIMIT 5",(pid,p['goal_revision'])).fetchall():
+                        previous_work='\n\n'.join(m['content'] if m['role']=='Especialista' else m['role']+':\n'+m['content'] for m in c.execute("SELECT role,content FROM messages WHERE attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(old['id'],)))
+                        similar=max(similar,contribution_similarity(combined,previous_work))
+                ok=verdict['accepted'] and not duplicate and similar<.85
+                reason='Contribuição idêntica a anterior' if duplicate else f'Contribuição quase repetida ({similar:.0%} de similaridade lexical); apresente avanço concreto' if similar>=.85 else verdict['reason']
                 c.execute('UPDATE attempts SET status=?,finished=?,reason=?,digest=? WHERE id=?',('Validado' if ok else 'Rejeitado',time.time(),reason,digest,aid))
                 if ok:
                     c.execute('UPDATE projects SET done=done+1,summary=? WHERE id=?',((verdict['summary']+'\nPróximo foco: '+verdict['next'])[:10000],pid))
@@ -1007,9 +1053,13 @@ class Engine:
             if not p: raise ValueError('Projeto inexistente')
             lines=[f'# {p["name"]} — relatório de execução',f'Objetivo: {p["goal"]}',f'Ciclos textuais aceitos: {p["done"]}/{p["target"]}',f'Estado: {p["status"]}', 'A aceitação por IA não certifica testes, implementação ou veracidade factual.']
             if p['repo_url']: lines.insert(2,'Repositório: '+p['repo_url'])
+            revisions=c.execute('SELECT revision,goal FROM goal_revisions WHERE project=? ORDER BY revision',(pid,)).fetchall()
+            if revisions:
+                lines+=['## Histórico de edições do objetivo']
+                for rev in revisions: lines += [f'Revisão {rev["revision"]}',rev['goal']]
             for a in c.execute('SELECT * FROM attempts WHERE project=? ORDER BY id',(pid,)):
                 if a['user_report']: lines += [f'## Resposta ao usuário — ciclo {a["cycle"]}',a['user_report']]
-                lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'SHA-256 da contribuição: {a["digest"] or "—"}']
+                lines += [f'## Ciclo {a["cycle"]} | tentativa {a["id"]} | {a["status"]}',a['reason'] or '',f'Revisão do objetivo: {a["goal_revision"]}',f'SHA-256 da contribuição: {a["digest"] or "—"}']
                 for m in c.execute('SELECT * FROM messages WHERE attempt=? ORDER BY id',(a['id'],)): lines += [f'### {m["role"]} — {m["provider"]}/{m["model"]}',m['content']]
             lines += ['## Orientações adicionais do usuário']
             for f in c.execute('SELECT id,body,effective_cycle,image_name,image_sha FROM user_feedback WHERE project=? ORDER BY id',(pid,)):
