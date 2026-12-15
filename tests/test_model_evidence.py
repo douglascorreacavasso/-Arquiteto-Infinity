@@ -97,4 +97,39 @@ class EvidenceTests(unittest.TestCase):
             self.assertTrue(p.test_remote('openai','unknown-alias')['ok'])
         self.assertEqual(p.candidates('openai','Revisor',0),['unknown-alias'])
 
+    def test_waiting_project_rechecks_rejection_before_reservation(self):
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Providers();p.configure({'local_models':['gemma3:4b','llama3.1:8b']})
+            e=Engine(Path(tmp)/'data.db',p)
+            pid=e.create('Projeto','Objetivo',1)
+            slot=threading.Lock();slot.acquire();e.provider_slots['ollama']=slot
+            ready=threading.Event();checks=[0];seen=[];out=[]
+            original=p.model_capability
+            def inspect(provider,model,*args,**kwargs):
+                result=original(provider,model,*args,**kwargs)
+                if model=='gemma3:4b':
+                    checks[0]+=1
+                    if checks[0]>=2: ready.set()
+                return result
+            def reply(endpoint,payload,timeout=120):
+                seen.append(payload['model'])
+                system=payload['messages'][0]['content']
+                answer=json.dumps({'accepted':True,'reason':'ok','next':'n','summary':'s'}) if 'Responda somente JSON' in system else 'Contribuição'
+                return {'message':{'content':answer},'done':True}
+            try:
+                with patch.object(p,'model_capability',side_effect=inspect),patch('engine.guarded_local_chat',side_effect=reply):
+                    worker=threading.Thread(target=lambda:out.append(e.cycle(pid)))
+                    worker.start()
+                    try:
+                        self.assertTrue(ready.wait(5))
+                        p.evidence.put(p.evidence_identity('ollama','gemma3:4b'),'rejection',False)
+                    finally:
+                        slot.release();worker.join(10)
+                    self.assertFalse(worker.is_alive())
+                    self.assertEqual(out,[True])
+                    self.assertEqual(seen,['llama3.1:8b']*3)
+                    self.assertEqual(e.detail(pid)['project']['calls_reserved'],3)
+            finally: e.pool.shutdown()
+
 if __name__=='__main__': unittest.main()
