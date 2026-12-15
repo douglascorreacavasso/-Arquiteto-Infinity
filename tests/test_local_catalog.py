@@ -19,6 +19,7 @@ class LocalCatalogTests(unittest.TestCase):
     def test_selection_executes_real_model_argument(self):
         p=Providers()
         p.configure({'local_models':['a:1','b:2','c:3'],'endpoint':'127.0.0.1:11435'})
+        p.catalog[p.endpoint]={n:{'capabilities':['completion']} for n in p.local_models}
         self.assertEqual(p.candidates('ollama','Especialista',0),['b:2','c:3','a:1'])
         with patch('engine.local_json',return_value={'message':{'content':'ok'}}) as req:
             self.assertEqual(p.call_model('ollama','b:2','s','q'),'ok')
@@ -26,6 +27,7 @@ class LocalCatalogTests(unittest.TestCase):
             self.assertEqual(req.call_args.args[1]['model'],'b:2')
     def test_project_repo_and_round_robin(self):
         p=Providers();p.configure({'local_models':['a:1','b:2','c:3']})
+        p.catalog[p.endpoint]={n:{'capabilities':['completion']} for n in p.local_models}
         def answer(url,data,**kw):
             if data['model']=='b:2': return {'message':{'content':'work'}}
             if data['model']=='c:3': return {'message':{'content':json.dumps({'accepted':True,'reason':'ok','next':'n','summary':'s'})}}
