@@ -761,13 +761,22 @@ class Engine:
             c.execute('BEGIN')
             p=c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone()
             if not p: raise ValueError('Projeto inexistente')
-            a=c.execute("SELECT id,cycle,reason,user_report FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle DESC LIMIT 1",(pid,)).fetchone()
-            contributions=[] if not a else [dict(m) for m in c.execute("SELECT role,content FROM messages WHERE project=? AND attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(pid,a['id']))]
+            a=c.execute("SELECT id,cycle,reason,user_report,goal_revision,digest FROM attempts WHERE project=? AND status='Validado' ORDER BY cycle DESC LIMIT 1",(pid,)).fetchone()
+            contributions=[] if not a else [dict(m) for m in c.execute("SELECT role,provider,model,content FROM messages WHERE project=? AND attempt=? AND role NOT IN ('Planejador','Revisor') ORDER BY id",(pid,a['id']))]
             pending=c.execute("""SELECT count(*) FROM user_feedback f WHERE f.project=? AND ((f.max_cycle>0 AND f.resolved_cycle=0) OR NOT EXISTS(
                 SELECT 1 FROM attempt_feedback af JOIN attempts a ON a.id=af.attempt WHERE af.feedback=f.id AND a.status='Validado'))""",(pid,)).fetchone()[0]
+            revision=p['goal_revision']
+            attempts={x['status']:x['n'] for x in c.execute('SELECT status,count(*) AS n FROM attempts WHERE project=? AND goal_revision=? GROUP BY status',(pid,revision))}
+            calls={x['status']:x['n'] for x in c.execute('SELECT pc.status,count(*) AS n FROM provider_calls pc JOIN attempts a ON a.id=pc.attempt WHERE pc.project=? AND a.project=? AND a.goal_revision=? GROUP BY pc.status',(pid,pid,revision))}
+            accepted=attempts.get('Validado',0)
+            trace=[] if not a else [dict(x) for x in c.execute('SELECT role,provider,model,status,error,started,finished FROM provider_calls WHERE project=? AND attempt=? ORDER BY id',(pid,a['id']))]
         return {'done':p['done'],'target':p['target'],'status':p['status'],'pending_feedback':pending,
+            'goal_revision':revision,'accepted_current_revision':accepted,'accepted_previous_revisions':p['done']-accepted,
+            'revision_attempts':attempts,'revision_calls':calls,'last_accepted_revision':a['goal_revision'] if a else None,
+            'last_accepted_digest':a['digest'] if a else None,'last_accepted_calls':trace,
+            'result_current':bool(a and a['goal_revision']==revision),
             'summary':p['summary'],'last_cycle':a['cycle'] if a else None,'review':a['reason'] if a else '', 'user_report':a['user_report'] if a else '',
-            'contributions':contributions,'final':bool(p['done']>=p['target'] and not pending),
+            'contributions':contributions,'final':bool(p['done']>=p['target'] and not pending and accepted),
             'note':'Resultado textual revisado, não comprovação de alterações externas. Uma imagem enviada ao modelo não prova que o defeito foi corrigido.'}
 
     def detail(self,pid):
@@ -1344,6 +1353,9 @@ class Engine:
             if not p: raise ValueError('Projeto inexistente')
             lines=[f'# {p["name"]} — relatório de execução',f'Objetivo: {p["goal"]}',f'Ciclos textuais aceitos: {p["done"]}/{p["target"]}',f'Estado: {p["status"]}', 'A aceitação por IA não certifica testes, implementação ou veracidade factual.']
             if p['repo_url']: lines.insert(2,'Repositório: '+p['repo_url'])
+            accepted_current=c.execute("SELECT count(*) FROM attempts WHERE project=? AND goal_revision=? AND status='Validado'",(pid,p['goal_revision'])).fetchone()[0]
+            lines += [f"Revisão atual: {p['goal_revision']} | Aceitos nesta revisão: {accepted_current} | Aceitos em revisões anteriores: {p['done']-accepted_current}"]
+            if not accepted_current: lines.append('Nenhum resultado aceito para o objetivo atual. Os ciclos históricos não comprovam atendimento à revisão atual.')
             revisions=c.execute('SELECT revision,goal FROM goal_revisions WHERE project=? ORDER BY revision',(pid,)).fetchall()
             if revisions:
                 lines+=['## Histórico de edições do objetivo']

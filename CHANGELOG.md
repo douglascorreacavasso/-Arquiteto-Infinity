@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.24.0 — Entrega rastreável por revisão
+- Identifica respostas históricas após edição do objetivo; contagem de tentativas e chamadas por revisão.
+- Evidência do último ciclo aceito: hash, modelos, estados e duração das chamadas, inclusive fallback.
+- Relatório Markdown e manifesto ZIP distinguem revisões sem novas chamadas de IA. Quatro testes de regressão.
+
 ## 0.23.0 — Memória de compatibilidade
 - Evidências de capacidade persistentes no SQLite, isoladas por servidor/credencial e modelo; cache positivo de sete dias e bloqueio por incompatibilidade confirmada.
 - Teste Ollama no endpoint real de chat, validação de respostas remotas incompletas e detecção de mídia estruturada sem texto.

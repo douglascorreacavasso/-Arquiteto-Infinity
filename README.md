@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.23.0 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.24.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty, Z.AI, NVIDIA NIM, SambaNova e Ollama Cloud sem Codex obrigatório.
 
@@ -108,3 +108,6 @@ A seleção em lote inclui somente modelos elegíveis para conversa textual. Ger
 
 ## 0.23.0 — Memória de compatibilidade e recuperação
 O Infinity guarda evidências explícitas de modalidade de catálogos e testes de conversa no SQLite local. A evidência fica isolada pelo servidor local ou pela impressão digital da credencial remota e pelo ID do modelo; não guarda chaves, prompts nem a resposta bruta. Resultados positivos de cache expiram após sete dias; respostas negativas confirmadas continuam excluídas até atualização de catálogo aplicável ou reteste individual bem-sucedido. A memória comporta até 10 mil registros recentes. Modelos identificados como exclusivamente não textuais por nome ou metadados atuais continuam bloqueados, inclusive nos testes. Nomes reconhecidos sem metadados ainda são heurísticas. Alterações de modelo sob o mesmo alias podem exigir nova descoberta/teste. Se a API rejeita explicitamente a modalidade textual ou devolve somente mídia estruturada detectável, o adaptador bloqueia aquele modelo, tenta alternativas e conserva a decisão após reinício. Falha de cota, autenticação, timeout, parâmetro genérico ou resposta truncada não prova incompatibilidade permanente. O teste do Ollama usa /api/chat, o mesmo endpoint das conversas, e os testes remotos usam os mesmos validadores de envelope textual. A alocação revalida a capacidade após obter a trava por provedor, antes de reservar chamadas. O cofre DPAPI, as preferências e o histórico permanecem independentes. Não há medição de qualidade real nem garantia contra catálogos incorretos; nenhum serviço externo foi chamado nos testes.
+
+## Entrega por revisão do objetivo (0.24.0)
+O painel distingue ciclos aceitos para o objetivo atual e ciclos históricos, contabiliza tentativas/chamadas por revisão e mostra o hash e os motores do último ciclo aceito. Ao editar o objetivo, a resposta anterior permanece acessível, identificada como histórica. A entrega ZIP e o relatório Markdown incluem a revisão atual e a contagem correspondente; não exigem chamadas adicionais. Evidências comprovam registros e integridade textual, não qualidade factual ou execução externa.
