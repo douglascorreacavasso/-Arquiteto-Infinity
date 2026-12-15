@@ -2,10 +2,9 @@ name: Instalador Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'ptsa/estrutura-infinity-20261215']
     paths:
-      - '*.py'
-      - 'ui/**'
+      - 'programa/**'
       - 'packaging/**'
       - 'tests/**'
       - 'requirements.txt'
@@ -14,13 +13,15 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: windows-installer-main
+  group: windows-installer-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-test-publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ptsa/estrutura-infinity-20261215'
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      PYTHONPATH: programa/nucleo
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,9 +50,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          git fetch origin main
+          git fetch origin $env:GITHUB_REF_NAME
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao verificar branch' }
-          if ((git rev-parse origin/main).Trim() -ne $env:GITHUB_SHA) { throw 'Código alterado durante o build; execute o workflow no commit atual' }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Código alterado durante o build; execute o workflow no commit atual' }
           Copy-Item build/installer/ArquitetoInfinity-Setup.exe ArquitetoInfinity-Setup.exe -Force
           $hash = (Get-FileHash ArquitetoInfinity-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           $version = (Get-Content VERSION -Raw).Trim()
@@ -63,5 +64,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) { exit 0 }
           git commit -m "Publica instalador Windows validado $version"
           if ($LASTEXITCODE -ne 0) { throw 'Falha no commit do instalador' }
-          git push origin HEAD:main
+          git push origin "HEAD:refs/heads/$env:GITHUB_REF_NAME"
           if ($LASTEXITCODE -ne 0) { throw 'Falha na publicação do instalador' }
