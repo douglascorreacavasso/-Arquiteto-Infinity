@@ -73,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/feedback': result=engine.send_feedback(int(d['id']),d['body'],d.get('extra_cycles',0),d.get('image'),d.get('until_review',False))
             elif path=='/api/start': engine.start(int(d['id'])); result={'ok':True}
             elif path=='/api/archive-recall': engine.set_archive_recall(int(d['id']),d['enabled']); result={'ok':True}
+            elif path=='/api/free-only': engine.set_free_only(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/adaptive': engine.set_adaptive_routing(int(d['id']),d['enabled']); result={'ok':True}
             elif path=='/api/budget': engine.set_call_limit(int(d['id']),d['call_limit']); result={'ok':True}
             elif path=='/api/retries': engine.set_retries(int(d['id']),d['auto_retries']); result={'ok':True}
