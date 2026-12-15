@@ -8,7 +8,7 @@ class CatalogIntegrity(unittest.TestCase):
         p=Providers(); p.local_models=[]
         def response(url,*args,**kwargs):
             if url.endswith('/tags'): raise ProviderError('offline')
-            return {'done':True,'response':'azul, verde, vermelho','eval_count':6,'eval_duration':1000000000}
+            return {'done':True,'message':{'content':'azul, verde, vermelho'},'eval_count':6,'eval_duration':1000000000}
         with patch('engine.local_json',side_effect=response),patch('engine.shutil.which',return_value='ollama'),patch('engine.subprocess.run',return_value=subprocess.CompletedProcess([],0,'NAME ID SIZE MODIFIED\nlocal:7b abc 4 GB today\n','')):
             r=p.discover_local()
             self.assertEqual(r['profiles'][0]['sources'],['cli'])
@@ -24,9 +24,9 @@ class CatalogIntegrity(unittest.TestCase):
     def test_invalid_metadata_and_metrics(self):
         self.assertEqual(local_profile('x:1',{'details':'invalid'})['name'],'x:1')
         p=Providers();p.local_models=['x:1']
-        with patch('engine.local_json',return_value={'done':True,'response':'ok','eval_count':'unknown','eval_duration':'unknown'}):
+        with patch('engine.local_json',return_value={'done':True,'message':{'content':'ok'},'eval_count':'unknown','eval_duration':'unknown'}):
             self.assertIsNone(p.benchmark_local('x:1')['tokens_per_second'])
-        with patch('engine.local_json',return_value={'done':True,'done_reason':'length','response':'partial'}):
+        with patch('engine.local_json',return_value={'done':True,'done_reason':'length','message':{'content':'partial'}}):
             self.assertFalse(p.benchmark_local('x:1')['ok'])
     def test_real_loopback_catalog(self):
         names=['model-'+str(i)+':7b' for i in range(45)]
