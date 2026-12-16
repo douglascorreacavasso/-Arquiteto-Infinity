@@ -1,3 +1,19 @@
+## 0.30.0 — Gerente de modelos por papel e tela em abas
+- **Gerente de modelos por papel** (`role_scores.py`): nota 0–100 por modelo **em cada papel**, aprendida com o histórico real do computador (respostas úteis, vazias, curtas, JSON inválido, timeouts, ciclos aceitos, tempo médio). Resposta vazia ou curta não conta mais como sucesso. Modelo com 3+ chamadas e menos de 1/3 de acertos num papel vai para o fim da fila daquele papel.
+- **Pré-teste** dos modelos locais (análise em português e parecer em JSON, até 90 s cada), em segundo plano, compartilhando a mesma vaga do Ollama com os projetos.
+- Roteamento local passa a usar a nota do papel (política `papel` registrada em cada decisão, com o motivo).
+- **Tela em abas**: Ao vivo, Equipe e modelos, Conversa e entrega, Histórico, Ajustes. Painel ao vivo com números principais e uma raia por agente (modelo, tempo, barra, trecho da última resposta). Números detalhados recolhidos.
+- Escala por papel com o motivo de cada escolha; lista de modelos com **Testar** e **Remover da escala**.
+- Botão **?** com explicação em cada ajuste (retentativas, recuperação, paralelo, Fusion, modo gratuito, prioridade, limite).
+- Sai o botão "Importar código Git local" da tela (função preservada no motor).
+- Janela: barra de título escura no tom do app (cor da legenda no Windows 11), ícone ∞ na janela e na barra de tarefas também ao rodar pelo código, e transparência real da janela inteira.
+
+## 0.29.2 — Timeout local não derruba mais o ciclo
+- Um timeout do Ollama bloqueia só aquele modelo por 300 s; o provedor Ollama não entra mais em cooldown inteiro.
+- O mesmo papel tenta mais um modelo local leve ou médio no mesmo ciclo; modelos pesados (> 9B) ou sem tamanho conhecido ficam fora dessa segunda tentativa. Limite: 2 timeouts locais por chamada.
+- Corrige o travamento observado em uso real: projeto parado no ciclo 15 porque um timeout do `llama3.1:8b` como Especialista encerrava a tentativa, com `gemma3:4b` disponível e 100% de sucesso no histórico.
+- Testes: comportamento antigo substituído; novo teste reproduz o caso real e falha na 0.29.1.
+
 ## 0.29.1 — Exclusão local e estabilidade em projetos antigos
 - Exclusão transacional por confirmação de nome, somente com projeto inativo; identificadores monotônicos.
 - Histórico prioriza motores Ollama confiáveis, penaliza falhas e evita recomeços imediatos após timeout.

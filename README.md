@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.29.1 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.30.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty, Z.AI, NVIDIA NIM, SambaNova e Ollama Cloud sem Codex obrigatório.
 
@@ -131,3 +131,9 @@ O cliente de APIs remotas restringe HTTPS aos hosts oficiais já cadastrados e b
 
 ### V0.29.1 — Projetos antigos e estabilidade Ollama
 Use Excluir projeto após pausar e encerrar a tentativa; digite o nome exato. Exclui somente registros locais daquele projeto, preserva outros projetos, backups, arquivos exportados e GitHub. Faça backup se necessário. IDs não são reutilizados. O histórico de respostas prioriza modelos Ollama bem-sucedidos; timeouts impõem espera de 60 s ao provedor e 300 s ao modelo (na sessão). Não garantem que a geração externa terminou. Confira o motivo no topo e o pré-diagnóstico antes de retomar. Nenhuma migração apaga projetos automaticamente. O trabalho segue textual, sem execução de código externo.
+
+### V0.29.2 — Timeout local não derruba mais o ciclo
+Quando um modelo Ollama estoura o tempo de 120 s, só ele fica em espera por 300 s; o papel tenta em seguida outro modelo local leve ou médio, no mesmo ciclo (no máximo dois timeouts por chamada). Antes, um único timeout encerrava a tentativa e deixava o Ollama inteiro em espera de 60 s, o que travava projetos locais mesmo com modelos rápidos disponíveis.
+
+### V0.30.0 — Gerente de modelos por papel e tela em abas
+Abra a aba **Equipe e modelos** e clique em **Pré-testar modelos locais**. Cada papel mostra o modelo escolhido, a nota (0–100) e o motivo: respostas úteis no papel, tempo médio, ciclos aceitos e falhas de qualidade (vazio, curto, JSON inválido). A nota é recalculada a cada chamada com o histórico deste computador, então a escala melhora com o uso. **Remover da escala** tira o modelo do Arquiteto sem apagar do Ollama. A aba **Ao vivo** mostra cada agente numa raia. Cada ajuste tem um **?** que explica como funciona. A transparência agora vale para a janela inteira.

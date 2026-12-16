@@ -513,17 +513,33 @@ class Test(unittest.TestCase):
         self.fake.call_model=call_model
         self.assertTrue(self.e.cycle(p))
         self.assertEqual(self.e.detail(p)['call_counts'],{'Falhou':3,'Respondido':3})
-    def test_uncertain_local_timeout_does_not_try_more_local_models(self):
+    def test_uncertain_local_timeout_tries_at_most_two_local_models(self):
+        # v0.29.2: um timeout bloqueia o modelo, nao o papel; no maximo 2 timeouts por chamada.
         p=self.make(target=1)
-        self.fake.candidates=lambda provider,role,cycle:['first','second']
+        self.fake.candidates=lambda provider,role,cycle:['first','second','third']
         attempted=[]
         def call_model(provider,model,system,prompt):
             attempted.append(model)
             raise ProviderError('Tempo de espera esgotado','uncertain')
         self.fake.call_model=call_model
         self.assertFalse(self.e.cycle(p))
-        self.assertEqual(attempted,['first'])
+        self.assertEqual(attempted,['first','second'])
         self.assertEqual(self.e.detail(p)['project']['done'],0)
+    def test_uncertain_local_timeout_falls_back_and_cycle_completes(self):
+        # Caso real (Doug, 16/12/2026): llama3.1:8b estourou 120 s como Especialista com
+        # gemma3:4b disponivel; a tentativa inteira falhava. Agora o segundo modelo responde.
+        p=self.make(target=1)
+        self.fake.candidates=lambda provider,role,cycle:['lento','rapido']
+        original=self.fake.call; attempted=[]
+        def call_model(provider,model,system,prompt):
+            attempted.append(model)
+            if model=='lento': raise ProviderError('Tempo de espera esgotado','uncertain')
+            return original(provider,system,prompt)
+        self.fake.call_model=call_model
+        self.assertTrue(self.e.cycle(p))
+        self.assertEqual(attempted[:2],['lento','rapido'])
+        self.assertNotIn('lento',attempted[2:])
+        self.assertEqual(self.e.detail(p)['project']['done'],1)
     def test_local_generation_requests_short_keep_alive(self):
         from unittest.mock import patch
         from engine import Providers

@@ -54,7 +54,9 @@ class ProjectDeleteHealthTests(unittest.TestCase):
             p=dict(c.execute('SELECT * FROM projects WHERE id=?',(pid,)).fetchone())
         choices=[('ollama',m) for m in real.local_models]
         self.assertEqual(self.e._prioritize_local_health(p,choices)[0],('ollama','gemma3:4b'))
-    def test_uncertain_timeout_blocks_immediate_retry(self):
+    def test_uncertain_timeout_blocks_only_that_model(self):
+        # v0.29.2: timeout local bloqueia o modelo por 300 s, nao o Ollama inteiro;
+        # depois do timeout so modelos leves/medios sao tentados no mesmo papel.
         pid=self.e.create('Old','Goal',2)
         real=Providers()
         real.configure({'local_models':['gemma3:4b','llama3.1:70b']})
@@ -65,9 +67,9 @@ class ProjectDeleteHealthTests(unittest.TestCase):
             raise ProviderError('Tempo de espera Ollama esgotado','uncertain')
         real.call_model=fail
         self.assertFalse(self.e.cycle(pid))
-        self.assertEqual(len(called),1)
-        self.assertGreater(self.e.provider_status()['ollama']['cooldown_seconds'],0)
-        self.assertIn(called[0],self.e.provider_status()['ollama']['model_cooldowns'])
-        self.assertFalse(self.e.preflight(pid)['eligible'])
-        with self.assertRaises(ValueError): self.e.start(pid)
+        self.assertEqual(called,['gemma3:4b'])
+        status=self.e.provider_status()['ollama']
+        self.assertEqual(status['cooldown_seconds'],0)
+        self.assertIn('gemma3:4b',status['model_cooldowns'])
+        self.assertNotIn('llama3.1:70b',status['model_cooldowns'])
         self.assertEqual(self.e.detail(pid)['project']['done'],0)

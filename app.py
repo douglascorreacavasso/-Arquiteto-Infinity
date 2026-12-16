@@ -51,6 +51,7 @@ class Handler(BaseHTTPRequestHandler):
                 mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
             elif path=='/api/preflight': result=engine.preflight(int(q['id'][0]))
+            elif path=='/api/roles': result=engine.role_board(int(q['id'][0]))
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])
@@ -94,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/pause': engine.pause(int(d['id'])); result={'ok':True}
             elif path=='/api/remote-models': result=engine.providers.discover_remote(d['provider'],d.get('key',''))
             elif path=='/api/auto-team': result=engine.auto_team(int(d['id']))
+            elif path=='/api/pretest': result=engine.start_pretest(d.get('models') or None,bool(d.get('force',False)))
+            elif path=='/api/remove-model': result=engine.remove_local_model(str(d['model']))
             elif path=='/api/test-local':
                 with engine.diagnostic(): result=engine.providers.benchmark_local(d['model'],d.get('endpoint'))
             elif path=='/api/test-remote':
@@ -102,6 +105,9 @@ class Handler(BaseHTTPRequestHandler):
                 engine.configure_providers(d)
                 result={'ok':True}
             elif path=='/api/backup': result=create_backup(engine,DATA/'backups')
+            elif path=='/api/window-opacity':
+                import window_chrome
+                result=window_chrome.set_transparency(int(d['transparency']))
             elif path=='/api/open-guide':
                 guide=BASE/'docs'/'ARQUITETURA_REFERENCIA_INFINITY.md'
                 if os.name=='nt': os.startfile(str(guide))
@@ -173,7 +179,14 @@ def main():
             webbrowser.open(url); print('Arquiteto Infinity: '+url); threading.Event().wait()
         else:
             import webview
-            webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650)); webview.start(gui='edgechromium' if os.name=='nt' else None)
+            import window_chrome
+            window_chrome.set_app_id()
+            window=webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650),background_color='#061122')
+            def chrome():
+                try: window_chrome.apply(BASE)
+                except Exception: pass
+            window.events.shown+=chrome
+            webview.start(gui='edgechromium' if os.name=='nt' else None)
     except KeyboardInterrupt: pass
     finally: engine.close_recovery(); server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
 if __name__=='__main__': main()
