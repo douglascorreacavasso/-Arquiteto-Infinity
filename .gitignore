@@ -11,3 +11,4 @@ exports/
 build/
 dist/
 *.spec
+TESTAR_*.bat

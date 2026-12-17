@@ -1,3 +1,9 @@
+## 0.30.1 — 2026-12-16
+- Trava de recursos (`resource_guard.py`): nenhum modelo local carrega — execução, pré-teste ou botão Testar — sem antes medir RAM e VRAM. Teto: 80% da RAM e 90% da VRAM do PC, descontando o que os outros programas usam. Modelo maior que o teto sai da escala com o motivo; modelo que não cabe naquele momento espera ou é trocado por um menor. Com memória apertada o modelo é descarregado logo após a resposta e o contexto cai para 4096. Nunca encerra processos de terceiros. Causa: pré-teste de 16/12 carregou llama3.1:70b (~40 GB) e travou o PC.
+- Novo endpoint `GET /api/resources` (uso de RAM/VRAM e modelos que não cabem).
+- Novos provedores hospedados: Kimi (Moonshot) e Mistral, compatíveis com OpenAI.
+- Chaves continuam apenas no cofre do Windows em `%LOCALAPPDATA%\ArquitetoInfinity` (fora da pasta do programa e do Git); atualizações e reinstalações não as apagam.
+
 ## 0.30.0 — Gerente de modelos por papel e tela em abas
 - **Gerente de modelos por papel** (`role_scores.py`): nota 0–100 por modelo **em cada papel**, aprendida com o histórico real do computador (respostas úteis, vazias, curtas, JSON inválido, timeouts, ciclos aceitos, tempo médio). Resposta vazia ou curta não conta mais como sucesso. Modelo com 3+ chamadas e menos de 1/3 de acertos num papel vai para o fim da fila daquele papel.
 - **Pré-teste** dos modelos locais (análise em português e parecer em JSON, até 90 s cada), em segundo plano, compartilhando a mesma vaga do Ollama com os projetos.

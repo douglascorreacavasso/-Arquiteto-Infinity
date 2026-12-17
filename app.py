@@ -52,6 +52,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
             elif path=='/api/preflight': result=engine.preflight(int(q['id'][0]))
             elif path=='/api/roles': result=engine.role_board(int(q['id'][0]))
+            elif path=='/api/resources': result=engine.resources()
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])
@@ -73,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/source-clear': engine.clear_source(int(d['id'])); result={'ok':True}
             elif path=='/api/repo': engine.set_repo(int(d['id']),d.get('url','')); result={'ok':True}
             elif path=='/api/help-link':
-                links={'nvidia':'https://build.nvidia.com','sambanova':'https://cloud.sambanova.ai','ollamacloud':'https://ollama.com/settings/keys','groq':'https://console.groq.com/keys','openrouter':'https://openrouter.ai/keys','kilo':'https://app.kilo.ai','requesty':'https://www.requesty.ai','zai':'https://z.ai','openai':'https://platform.openai.com/api-keys','openai-models':'https://platform.openai.com/docs/models','gemini':'https://aistudio.google.com/apikey','gemini-models':'https://ai.google.dev/gemini-api/docs/models','claude':'https://platform.claude.com/settings/keys','claude-models':'https://platform.claude.com/docs/en/about-claude/models/overview','github':'https://github.com/settings/personal-access-tokens/new','ollama':'https://ollama.com/download'}
+                links={'kimi':'https://platform.kimi.ai/console/api-keys','mistral':'https://console.mistral.ai/api-keys','nvidia':'https://build.nvidia.com','sambanova':'https://cloud.sambanova.ai','ollamacloud':'https://ollama.com/settings/keys','groq':'https://console.groq.com/keys','openrouter':'https://openrouter.ai/keys','kilo':'https://app.kilo.ai','requesty':'https://www.requesty.ai','zai':'https://z.ai','openai':'https://platform.openai.com/api-keys','openai-models':'https://platform.openai.com/docs/models','gemini':'https://aistudio.google.com/apikey','gemini-models':'https://ai.google.dev/gemini-api/docs/models','claude':'https://platform.claude.com/settings/keys','claude-models':'https://platform.claude.com/docs/en/about-claude/models/overview','github':'https://github.com/settings/personal-access-tokens/new','ollama':'https://ollama.com/download'}
                 url=links.get(d.get('kind'))
                 if d.get('kind')=='project-repo': url=github_repo(engine.detail(int(d['id']))['project']['repo_url'])
                 if not url: raise ValueError('Link não disponível')

@@ -10,6 +10,7 @@ from model_capabilities import capability
 from model_evidence import ModelEvidence
 from git_snapshot import read_snapshot, snapshot_digest
 import role_scores as rs  # v0.30.0 gerente de modelos por papel
+import resource_guard  # v0.30.1 trava de recursos
 
 ROLES={'Planejador':'Transforme o objetivo em uma próxima tarefa específica e critérios verificáveis.', 'Especialista':'Execute a análise intelectual solicitada. Produza uma contribuição concreta, não alegue testes ou alterações externas não realizadas.', 'Revisor':'Revise criticamente a contribuição, inclusive lacunas e contradições. Responda somente JSON com accepted (boolean), reason (texto), next (texto) e summary (texto curto para continuidade). accepted indica apenas adequação da análise textual, não execução de código.'}
 TEAM_PRESETS={
@@ -29,6 +30,8 @@ GATEWAYS={
     'nvidia':('https://integrate.api.nvidia.com/v1','NVIDIA_API_KEY'),
     'sambanova':('https://api.sambanova.ai/v1','SAMBANOVA_API_KEY'),
     'ollamacloud':('https://ollama.com/v1','OLLAMA_API_KEY'),
+    'kimi':('https://api.moonshot.ai/v1','MOONSHOT_API_KEY'),  # v0.30.1
+    'mistral':('https://api.mistral.ai/v1','MISTRAL_API_KEY'),  # v0.30.1
 }
 def gateway_model_allowed(provider,model):
     # OpenRouter is explicitly free-route-only in this version.
@@ -401,6 +404,8 @@ class Providers:
         t=time.monotonic()
         try:
             with generation_slot(30) as waited:
+                guard=resource_guard.check_model(endpoint,name)  # v0.30.1 trava de recursos
+                if not guard['ok']: raise ProviderError(guard['reason'],'memory')
                 d=response_object(local_json(endpoint+'/api/chat',{'model':name,'messages':[{'role':'user','content':'Liste três cores simples, separadas por vírgulas.'}],'stream':False,'keep_alive':0,'options':{'num_predict':32,'num_ctx':2048,'temperature':0}},timeout=max(1,120-waited)))
             out=ollama_text(d)
             if not d.get('done') or not out.strip(): raise ProviderError('Sem resposta textual completa')
@@ -523,7 +528,11 @@ class Providers:
         if p=='ollama':
             user={'role':'user','content':prompt}
             if images: user['images']=[base64.b64encode(x['image_data']).decode('ascii') for x in images]
-            d=guarded_local_chat(self.endpoint,{'model':model,'stream':False,'keep_alive':'2m','messages':[{'role':'system','content':system},user]},timeout=120); out=ollama_text(d)
+            guard=resource_guard.check_model(self.endpoint,model)  # v0.30.1 trava de recursos
+            if not guard['ok']: raise ProviderError(guard['reason'],'memory')
+            payload={'model':model,'stream':False,'keep_alive':guard['keep_alive'],'messages':[{'role':'system','content':system},user]}
+            if guard['keep_alive']==0: payload['options']={'num_ctx':4096}
+            d=guarded_local_chat(self.endpoint,payload,timeout=120); out=ollama_text(d)
         elif p in GATEWAYS:
             if images: raise ProviderError('Adaptador de gateway ainda não suporta imagem')
             out=gateway_response(p,model,self.keys[p],system,prompt)
@@ -831,7 +840,7 @@ class Engine:
         return {'ok':True,'id':pid}
 
     def set_model_position(self,pid,key,x,y):
-        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud)\|[A-Za-z0-9_./:-]{1,150}',key):
+        if not isinstance(key,str) or not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud|kimi|mistral)\|[A-Za-z0-9_./:-]{1,150}',key):
             raise ValueError('Modelo inválido')
         if type(x) not in (int,float) or type(y) not in (int,float) or not 48<=x<=552 or not 22<=y<=326:
             raise ValueError('Posição inválida')
@@ -921,7 +930,7 @@ class Engine:
         with self.lock,self.db() as c:
             if pid in self.active: raise ValueError('Pause antes de editar')
             if preferred is not None:
-                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
+                if not isinstance(preferred,str) or (preferred and not re.fullmatch(r'(ollama|openai|gemini|claude|groq|openrouter|kilo|requesty|zai|nvidia|sambanova|ollamacloud|kimi|mistral)\|[A-Za-z0-9_./:-]{1,150}',preferred)):
                     raise ValueError('Preferência de modelo inválida')
                 if not c.execute('UPDATE agents SET instructions=?,preferred_model=? WHERE project=? AND role=?',(instructions,preferred,pid,role)).rowcount: raise ValueError('Agente inexistente')
             elif not c.execute('UPDATE agents SET instructions=? WHERE project=? AND role=?',(instructions,pid,role)).rowcount: raise ValueError('Agente inexistente')
@@ -1327,6 +1336,8 @@ class Engine:
     # v0.30.0 gerente de modelos por papel
     def _rank_by_role(self,p,aid,role,choices):
         """Ordena os modelos locais pelo desempenho historico NESTE papel (role_scores)."""
+        blocked=self._memory_blocked([m for provider,m in choices if provider=='ollama'])
+        if blocked: choices=[(provider,m) for provider,m in choices if not (provider=='ollama' and m in blocked)]
         models=[m for provider,m in choices if provider=='ollama']
         if len(models)<2: return choices
         profiles={m:self.providers.profile(m) for m in models}
@@ -1337,6 +1348,21 @@ class Engine:
                  json.dumps({x['model']:{'score':x['score'],'status':x['status'],'reason':x['reason']} for x in ranked},ensure_ascii=False),time.time()))
         order=iter([x['model'] for x in ranked])
         return [(provider,next(order) if provider=='ollama' else model) for provider,model in choices]
+
+    def _memory_blocked(self,models):
+        """Modelos que nunca cabem no teto de RAM/VRAM deste PC (com o motivo)."""
+        if not isinstance(self.providers,Providers) or not models: return {}
+        try:
+            r=resource_guard.readings(); sizes=resource_guard.model_sizes(self.providers.endpoint)
+        except Exception: return {}
+        out={}
+        for m in models:
+            g=resource_guard.check(m,sizes.get(m,0),r)
+            if g['kind']=='nao_cabe': out[m]=g['reason']
+        return out
+
+    def resources(self):
+        return resource_guard.summary(getattr(self.providers,'endpoint',None))
 
     def _local_text_models(self):
         models=list(getattr(self.providers,'local_models',[]) or [])
@@ -1352,8 +1378,9 @@ class Engine:
             if not c.execute('SELECT 1 FROM projects WHERE id=?',(pid,)).fetchone(): raise ValueError('Projeto inexistente')
             roles=[r['role'] for r in c.execute('SELECT role,rowid FROM agents WHERE project=? ORDER BY rowid',(pid,))]
             board=[]
+            blocked=self._memory_blocked(models)
             for role in roles:
-                ranked=rs.rank_role(c,role,models,'ollama',profiles)
+                ranked=rs.rank_role(c,role,models,'ollama',profiles,blocked)
                 best=rs.assignment_summary(ranked)
                 board.append({'role':role,'kind':rs.role_kind(role),'best':best,'ranking':ranked})
             pretests=rs.pretest_results(c,'ollama')
@@ -1378,6 +1405,13 @@ class Engine:
             with self.db() as c: previous=rs.pretest_results(c,'ollama')
             for model in models:
                 skip_rest=False
+                guard=resource_guard.check_model(self.providers.endpoint,model)
+                if not guard['ok']:
+                    for kind in ('analise','revisao'):
+                        with self.db() as c: rs.record_pretest(c,model,kind,False,None,0,guard['reason'])
+                    with self.lock:
+                        self.pretest_state['done']+=2; self.pretest_state['log'].append(f"{model}: pulado — {guard['reason']}")
+                    continue
                 for kind in ('analise','revisao'):
                     with self.lock: self.pretest_state['current']=f'{model} · {rs.KIND_LABEL[kind]}'
                     recent=previous.get(model,{}).get(kind)
@@ -1392,7 +1426,9 @@ class Engine:
                         t=time.monotonic(); text=''; ok=False; detail=''
                         with slot:
                             try:
-                                d=guarded_local_chat(self.providers.endpoint,{'model':model,'stream':False,'keep_alive':'2m','messages':[{'role':'system','content':system},{'role':'user','content':prompt}]},timeout=90)
+                                guard=resource_guard.check_model(self.providers.endpoint,model)
+                                if not guard['ok']: raise ProviderError(guard['reason'],'memory')
+                                d=guarded_local_chat(self.providers.endpoint,{'model':model,'stream':False,'keep_alive':0,'options':{'num_ctx':4096},'messages':[{'role':'system','content':system},{'role':'user','content':prompt}]},timeout=90)
                                 text=ollama_text(d); ok,detail=rs.evaluate_pretest(kind,text,parse_review)
                             except ProviderError as e:
                                 detail=str(e)
@@ -1607,6 +1643,8 @@ class Engine:
                     if provider=='ollama' and kind=='busy':
                         skip_local=True
                         with self.lock: self.cooldowns[provider]=max(self.cooldowns.get(provider,0),time.monotonic()+60)
+                    if provider=='ollama' and kind=='memory':
+                        with self.lock: self.model_cooldowns[(provider,model)]=time.monotonic()+120
                     if provider=='ollama' and kind=='uncertain':
                         # O cliente fecha a conexao no timeout; o Ollama descarta a geracao.
                         # Bloqueia so este modelo e tenta um local leve/medio no mesmo papel.

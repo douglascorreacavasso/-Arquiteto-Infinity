@@ -148,13 +148,18 @@ def score_model(role, stats, pretest):
     return score, status, reason
 
 
-def rank_role(c, role, models, provider='ollama', profiles=None):
+def rank_role(c, role, models, provider='ollama', profiles=None, blocked=None):
     """Lista ordenada (melhor primeiro) de modelos para o papel, com motivo."""
     stats = role_stats(c, role, provider)
     pretests = pretest_results(c, provider)
     profiles = profiles or {}
     ranked = []
+    blocked = blocked or {}
     for model in models:
+        if model in blocked:
+            ranked.append({'model': model, 'score': 0.0, 'status': 'excluído',
+                           'reason': blocked[model], 'stats': stats.get(model)})
+            continue
         score, status, reason = score_model(role, stats.get(model), pretests.get(model))
         weight = (profiles.get(model) or {}).get('weight')
         if status == 'sem dados' and weight in ('Pesado', 'Muito pesado'):
