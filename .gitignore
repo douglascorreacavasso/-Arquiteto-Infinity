@@ -12,3 +12,5 @@ build/
 dist/
 *.spec
 TESTAR_*.bat
+instalador_gerado/
+_build_instalador/
