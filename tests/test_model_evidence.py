@@ -122,10 +122,10 @@ class EvidenceTests(unittest.TestCase):
                     worker=threading.Thread(target=lambda:out.append(e.cycle(pid)))
                     worker.start()
                     try:
-                        self.assertTrue(ready.wait(5))
+                        self.assertTrue(ready.wait(60))
                         p.evidence.put(p.evidence_identity('ollama','gemma3:4b'),'rejection',False)
                     finally:
-                        slot.release();worker.join(10)
+                        slot.release();worker.join(60)
                     self.assertFalse(worker.is_alive())
                     self.assertEqual(out,[True])
                     self.assertEqual(seen,['llama3.1:8b']*3)

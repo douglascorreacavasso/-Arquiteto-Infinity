@@ -121,9 +121,8 @@ class RoleScoresTests(unittest.TestCase):
             return answers[kind]
         with patch('engine.guarded_local_chat', side_effect=fake_chat):
             self.e.start_pretest(['gemma3:4b'])
-            for _ in range(100):
-                if not self.e.pretest_state['running']:
-                    break
+            limite = time.monotonic() + 60  # runner Windows é lento (SQLite); antes eram 5 s fixos
+            while self.e.pretest_state['running'] and time.monotonic() < limite:
                 time.sleep(0.05)
         self.assertFalse(self.e.pretest_state['running'])
         self.assertEqual(self.e.pretest_state['done'], 2)
