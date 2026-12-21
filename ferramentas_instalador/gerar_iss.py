@@ -139,6 +139,35 @@ begin
   Result := EhAtualizacao and ((PageID = wpWelcome) or (PageID = wpSelectDir) or (PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks) or (PageID = wpReady));
 end;
 
+const
+  WebView2Cliente = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function WebView2Instalado(): Boolean;
+var V: String;
+begin
+  Result :=
+    (RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' + WebView2Cliente, 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
+    (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\' + WebView2Cliente, 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
+    (RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\' + WebView2Cliente, 'pv', V) and (V <> '') and (V <> '0.0.0.0'));
+end;
+
+{ Prepara o ambiente do computador: instala o WebView2 Runtime se faltar. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Codigo: Integer;
+begin
+  Result := '';
+  if WebView2Instalado() then Exit;
+  try
+    DownloadTemporaryFile('https://go.microsoft.com/fwlink/p/?LinkId=2124703', 'MicrosoftEdgeWebview2Setup.exe', '', nil);
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Codigo) then
+      Log('WebView2: falha ao executar o instalador');
+  except
+    Log('WebView2: download falhou: ' + GetExceptionMessage);
+  end;
+  if (not WebView2Instalado()) and $webview2_obrigatorio then
+    Result := 'Nao foi possivel instalar o Microsoft Edge WebView2 Runtime, necessario para este programa. Verifique a internet e tente de novo.';
+end;
+
 procedure InitializeWizard();
 begin
   if EhAtualizacao then WizardForm.Caption := 'Atualizar $nome ' + VersaoAnterior + ' para {#AppVersao}';
@@ -171,6 +200,7 @@ def gerar(projeto, payload, repo, saida, iss, versao=None):
         base_saida=Path(cfg["instalador"]).stem if not versao else f"anterior-{versao}",
         icone_setup=f"SetupIconFile={icone}" if icone and icone.is_file() else "",
         payload=str(payload), central=str(AQUI), atualizacao_json=str(atualizacao),
+        webview2_obrigatorio="True" if cfg.get("webview2") else "False",
     )
     # Inno Setup 6 lê .iss UTF-8 com BOM (acentos corretos nas mensagens).
     iss.write_text(texto, encoding="utf-8-sig", newline="\r\n")

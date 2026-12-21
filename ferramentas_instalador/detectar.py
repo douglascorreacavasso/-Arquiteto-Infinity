@@ -80,7 +80,10 @@ def detectar(pasta):
                 dados.append(f"{rel};{alvo.relative_to(raiz_entrada).as_posix()}")
         req = "requirements.txt" if (pasta / "requirements.txt").is_file() else (
             (raiz_entrada / "requirements.txt").relative_to(pasta).as_posix() if (raiz_entrada / "requirements.txt").is_file() else "requirements.txt")
-        base.update({"modo": "python", "python": {"entrada": entrada, "requirements": req, "janela": True, "dados": dados}})
+        reqf = pasta / req
+        usa_webview = reqf.is_file() and "pywebview" in reqf.read_text(encoding="utf-8-sig", errors="ignore").lower()
+        base.update({"modo": "python", "webview2": usa_webview,
+                     "python": {"entrada": entrada, "requirements": req, "janela": True, "dados": dados}})
         return base, f"Programa Python ({entrada})"
     for raiz in RAIZES_WEB:
         if (pasta / raiz / "index.html").is_file():

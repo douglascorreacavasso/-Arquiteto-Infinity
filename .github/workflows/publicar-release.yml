@@ -1,0 +1,98 @@
+name: Publicar Release
+# Publica como Release o instalador que o próprio workflow "Instalador Windows" gerou na main, sem recompilar.
+# Nunca sobrescreve: para lançar outra, aumente "versao" no publicar.json e faça push.
+on:
+  push:
+    branches: [main]
+    paths: ['publicar.json']
+  workflow_run:
+    workflows: ['Instalador Windows']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: publicar-release
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build de origem (no push dispara o build da main e espera terminar)
+        id: cfg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          FONTE=$(jq -r .fonte publicar.json)
+          echo "artefato=$(jq -r .artefato publicar.json)" >> "$GITHUB_OUTPUT"
+          if [ "$EVENTO" = push ]; then
+            ANTES=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            gh workflow run "$FONTE" --repo "$GITHUB_REPOSITORY" --ref main
+            RUN_ID=""
+            for i in $(seq 1 30); do
+              sleep 10
+              RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$FONTE" --event workflow_dispatch -L 5 --json databaseId,createdAt -q "[.[] | select(.createdAt >= \"$ANTES\")][0].databaseId // empty")
+              [ -n "$RUN_ID" ] && break
+            done
+            test -n "$RUN_ID" || { echo "::error::o build disparado não apareceu"; exit 1; }
+            echo "::notice::acompanhando o build $RUN_ID"
+            OBRIG=$(jq -r '(.jobs_obrigatorios // []) | join("\n")' publicar.json)
+            if [ -z "$OBRIG" ]; then
+              gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status > /dev/null || { echo "::error::o build $RUN_ID falhou; nada publicado"; exit 1; }
+            else
+              gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+              JOBS=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs -q '.jobs[] | "\(.name)\t\(.conclusion)"')
+              while IFS= read -r J; do
+                [ -z "$J" ] && continue
+                printf '%s\n' "$JOBS" | grep -qxF "$(printf '%s\tsuccess' "$J")" || { echo "::error::job obrigatório não passou: $J"; printf '%s\n' "$JOBS"; exit 1; }
+                echo "::notice::job obrigatório verde: $J"
+              done <<< "$OBRIG"
+            fi
+            RUN_SHA=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json headSha -q .headSha)
+          elif [ -z "${RUN_ID:-}" ]; then
+            read -r RUN_ID RUN_SHA < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$FONTE" --branch main --status success -L 1 --json databaseId,headSha -q '.[0] | "\(.databaseId) \(.headSha)"')
+          fi
+          test -n "${RUN_ID:-}" || { echo "::error::nenhum build verde na main"; exit 1; }
+          echo "run=$RUN_ID" >> "$GITHUB_OUTPUT"; echo "sha=$RUN_SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ steps.cfg.outputs.artefato }}
+          run-id: ${{ steps.cfg.outputs.run }}
+          github-token: ${{ github.token }}
+          path: art
+      - name: Conferir e publicar (nunca sobrescreve)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.cfg.outputs.sha }}
+          RUN: ${{ steps.cfg.outputs.run }}
+        run: |
+          set -euo pipefail
+          VERSAO=$(jq -r .versao publicar.json); NOME=$(jq -r .nome publicar.json); TAG="v$VERSAO"
+          [[ "$VERSAO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::versao inválida $VERSAO"; exit 1; }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG já existe; nada alterado. Aumente versao no publicar.json para publicar outra."; exit 0
+          fi
+          mkdir -p pub
+          shopt -s globstar nullglob
+          for padrao in $(jq -r '.arquivos[]' publicar.json); do for f in art/**/$padrao; do cp "$f" pub/; done; done
+          ls pub/* >/dev/null 2>&1 || { echo "::error::nenhum arquivo do artefato casou com .arquivos"; find art -maxdepth 3 | head -50; exit 1; }
+          for f in pub/*.exe; do [ "$(head -c2 "$f")" = "MZ" ] || { echo "::error::$f não é executável Windows"; exit 1; }; done
+          (cd pub && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          PRE=""; [ "$(jq -r '.prerelease // false' publicar.json)" = "true" ] && PRE="--prerelease"
+          {
+            echo "$NOME $VERSAO — instalador gerado pelo workflow do próprio repositório (run $RUN, commit ${SHA:0:7}), sem recompilar."
+            echo; jq -r '.observacao // empty' publicar.json
+            echo; echo "Sem assinatura digital: o SmartScreen pode pedir \"Mais informações > Executar assim mesmo\"."
+          } > notas.md
+          gh release create "$TAG" pub/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$NOME $VERSAO" --notes-file notas.md $PRE

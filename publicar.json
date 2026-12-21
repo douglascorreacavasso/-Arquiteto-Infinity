@@ -1,0 +1,10 @@
+{
+  "nome": "Arquiteto Infinity",
+  "versao": "0.1.0",
+  "fonte": "windows-installer.yml",
+  "artefato": "ArquitetoInfinity-Setup",
+  "arquivos": [
+    "*.exe"
+  ],
+  "prerelease": false
+}
