@@ -16,6 +16,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m unittest discover -s tests -v
+      - name: Testes (falhas viram anotação pública com nome e erro)
+        shell: bash
+        run: |
+          set -o pipefail
+          if python -m unittest discover -s tests -v 2>&1 | tee testes.log; then exit 0; fi
+          python - <<'PY'
+          import re
+          t = open('testes.log', encoding='utf-8', errors='replace').read()
+          blocos = re.split(r'^={50,}$', t, flags=re.M)[1:]
+          for b in blocos[:9]:
+              linhas = [l for l in b.strip().splitlines() if l.strip()]
+              cab = linhas[0] if linhas else '?'
+              erro = next((l for l in reversed(linhas) if re.match(r'^\w*(Error|Exception|Failure)\b|^AssertionError', l.strip())), linhas[-1] if linhas else '')
+              print(f'::error title={cab[:120]}::{erro.strip()[:400]}')
+          PY
+          exit 1
       - run: python -m py_compile app.py engine.py deliveries.py model_evidence.py model_capabilities.py git_snapshot.py database_backup.py release_manifest.py
       - run: node --check ui/app.js
