@@ -81,6 +81,9 @@ def carregar(caminho):
         _exigir(isinstance(pronto.get("pasta_saida"), str) and pronto["pasta_saida"].strip(), "pronto.pasta_saida: pasta com o executável")
         pronto.setdefault("iss", "")
 
+    cfg.setdefault("webview2", False)
+    cfg.setdefault("requisitos", [])
+    _exigir(isinstance(cfg["requisitos"], list) and all(x in ("dotnet8",) for x in cfg["requisitos"]), "requisitos: valores aceitos: dotnet8")
     fumaca = cfg.setdefault("teste_fumaca", {})
     fumaca.setdefault("argumentos", "")
     fumaca.setdefault("espera_segundos", 15)
