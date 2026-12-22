@@ -80,15 +80,29 @@ jobs:
           set -euo pipefail
           VERSAO=$(jq -r .versao publicar.json); NOME=$(jq -r .nome publicar.json); TAG="v$VERSAO"
           [[ "$VERSAO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::versao inválida $VERSAO"; exit 1; }
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::notice::Release $TAG já existe; nada alterado. Aumente versao no publicar.json para publicar outra."; exit 0
-          fi
           mkdir -p pub
           shopt -s globstar nullglob
-          for padrao in $(jq -r '.arquivos[]' publicar.json); do for f in art/**/$padrao; do cp "$f" pub/; done; done
-          ls pub/* >/dev/null 2>&1 || { echo "::error::nenhum arquivo do artefato casou com .arquivos"; find art -maxdepth 3 | head -50; exit 1; }
-          for f in pub/*.exe; do [ "$(head -c2 "$f")" = "MZ" ] || { echo "::error::$f não é executável Windows"; exit 1; }; done
+          while IFS= read -r padrao; do
+            [ -z "$padrao" ] && continue
+            for f in art/**/$padrao; do [ -f "$f" ] && cp "$f" pub/; done
+          done < <(jq -r '.arquivos[]' publicar.json)
+          EXES=(pub/*.exe)
+          if [ ${#EXES[@]} -eq 0 ]; then echo "::error::nenhum .exe do artefato casou com .arquivos"; find art -maxdepth 4 | head -60; exit 1; fi
+          for f in "${EXES[@]}"; do [ "$(head -c2 "$f")" = "MZ" ] || { echo "::error::$f não é executável Windows"; exit 1; }; done
           (cd pub && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qi '\.exe$'; then
+              echo "::notice::Release $TAG já existe com instalador; nada alterado. Aumente versao no publicar.json para publicar outra."; exit 0
+            fi
+            echo "::warning::Release $TAG existia sem instalador; acrescentando os arquivos que faltam (sem apagar nada)"
+            for f in pub/*; do
+              n=$(basename "$f")
+              if [ "$n" = SHA256SUMS.txt ]; then gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber; continue; fi
+              gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -qxF "$n" && continue
+              gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
+            done
+            exit 0
+          fi
           PRE=""; [ "$(jq -r '.prerelease // false' publicar.json)" = "true" ] && PRE="--prerelease"
           {
             echo "$NOME $VERSAO — instalador gerado pelo workflow do próprio repositório (run $RUN, commit ${SHA:0:7}), sem recompilar."
