@@ -1370,6 +1370,13 @@ class Engine:
             models=[m for m in models if self.providers.model_capability('ollama',m)['text_eligible'] is True]
         return models
 
+    def flow_learning_shadow(self, pid, role, context):
+        from flow_learning import recomendar
+        models=self._local_text_models()
+        profiles={m:(self.providers.profile(m) if hasattr(self.providers,'profile') else {}) for m in models}
+        with self.db() as c:
+            return recomendar(c,pid,role,context,models,profiles)
+
     def role_board(self,pid):
         """Escala por papel: melhor modelo, ranking completo e motivo de cada nota."""
         models=self._local_text_models()

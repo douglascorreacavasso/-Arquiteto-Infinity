@@ -51,6 +51,8 @@ class Handler(BaseHTTPRequestHandler):
                 mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
             elif path=='/api/detail': result=engine.detail(int(q['id'][0]))
             elif path=='/api/preflight': result=engine.preflight(int(q['id'][0]))
+            elif path=='/api/flow-learning-shadow':
+                result=engine.flow_learning_shadow(int(q['id'][0]),q['role'][0],q['context'][0])
             elif path=='/api/roles': result=engine.role_board(int(q['id'][0]))
             elif path=='/api/resources': result=engine.resources()
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))

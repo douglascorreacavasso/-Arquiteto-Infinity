@@ -1,0 +1,154 @@
+{
+  "baseline_validacoes": 4,
+  "candidato_validacoes": 8,
+  "casos": 8,
+  "treinamento": {
+    "attempts": 36,
+    "attempt_feedback": 12,
+    "provider_calls": 108,
+    "routing_decisions": 0,
+    "projects": 13
+  },
+  "nenhuma_chamada_na_consulta": true,
+  "nenhuma_mudanca_de_fila": true,
+  "provedor": "fixture controlada; não é resultado de Ollama",
+  "projetos_holdout_separados": true,
+  "decisoes": {
+    "sem_feedback": {
+      "schema": "infinity-flow-shadow/1",
+      "papel": "Especialista",
+      "contexto": "sem_feedback",
+      "baseline": [
+        "rapido:4b",
+        "iterativo:4b"
+      ],
+      "candidatos": [
+        {
+          "modelo": "rapido:4b",
+          "status": "histórico",
+          "base": 74.0,
+          "contextual": 91.33,
+          "ajuste": 17.33,
+          "casos": 12,
+          "projetos": 3,
+          "ciclos_validados_uteis": 12,
+          "evidencia_suficiente": true
+        },
+        {
+          "modelo": "iterativo:4b",
+          "status": "histórico",
+          "base": 66.5,
+          "contextual": 48.5,
+          "ajuste": -18.0,
+          "casos": 12,
+          "projetos": 3,
+          "ciclos_validados_uteis": 0,
+          "evidencia_suficiente": true
+        }
+      ],
+      "nao_aplicado": true,
+      "escopo": "sugestão local; sem causalidade, checagem de recursos ou alteração da fila"
+    },
+    "com_feedback": {
+      "schema": "infinity-flow-shadow/1",
+      "papel": "Especialista",
+      "contexto": "com_feedback",
+      "baseline": [
+        "rapido:4b",
+        "iterativo:4b"
+      ],
+      "candidatos": [
+        {
+          "modelo": "iterativo:4b",
+          "status": "histórico",
+          "base": 66.5,
+          "contextual": 83.25,
+          "ajuste": 16.75,
+          "casos": 6,
+          "projetos": 3,
+          "ciclos_validados_uteis": 6,
+          "evidencia_suficiente": true
+        },
+        {
+          "modelo": "rapido:4b",
+          "status": "histórico",
+          "base": 74.0,
+          "contextual": 56.0,
+          "ajuste": -18.0,
+          "casos": 6,
+          "projetos": 3,
+          "ciclos_validados_uteis": 0,
+          "evidencia_suficiente": true
+        }
+      ],
+      "nao_aplicado": true,
+      "escopo": "sugestão local; sem causalidade, checagem de recursos ou alteração da fila"
+    }
+  },
+  "linhas": [
+    {
+      "caso": 0,
+      "contexto": "sem_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "rapido:4b",
+      "baseline_aceito": true,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 0,
+      "contexto": "com_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "iterativo:4b",
+      "baseline_aceito": false,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 1,
+      "contexto": "sem_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "rapido:4b",
+      "baseline_aceito": true,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 1,
+      "contexto": "com_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "iterativo:4b",
+      "baseline_aceito": false,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 2,
+      "contexto": "sem_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "rapido:4b",
+      "baseline_aceito": true,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 2,
+      "contexto": "com_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "iterativo:4b",
+      "baseline_aceito": false,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 3,
+      "contexto": "sem_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "rapido:4b",
+      "baseline_aceito": true,
+      "candidato_aceito": true
+    },
+    {
+      "caso": 3,
+      "contexto": "com_feedback",
+      "baseline": "rapido:4b",
+      "candidato": "iterativo:4b",
+      "baseline_aceito": false,
+      "candidato_aceito": true
+    }
+  ]
+}
