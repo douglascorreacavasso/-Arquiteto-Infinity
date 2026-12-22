@@ -53,6 +53,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/preflight': result=engine.preflight(int(q['id'][0]))
             elif path=='/api/roles': result=engine.role_board(int(q['id'][0]))
             elif path=='/api/resources': result=engine.resources()
+            elif path=='/api/learning': result=engine.learning(q.get('role',[None])[0])
+            elif path=='/api/learning-export': result=engine.learning_export()
             elif path=='/api/history': result=engine.history(int(q['id'][0]),q.get('role',[''])[0],q.get('query',[''])[0],q.get('status',['all'])[0],int(q['before'][0]) if 'before' in q else None,int(q.get('limit',['30'])[0]))
             elif path=='/api/providers': result=engine.provider_status()
             elif path=='/api/ollama': result=engine.providers.discover_local(q.get('endpoint',[''])[0])

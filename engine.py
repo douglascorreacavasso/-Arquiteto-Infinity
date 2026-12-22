@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ollama_guard import generation_slot, OllamaBusy
 from credential_vault import WindowsVault, VaultError
 from model_capabilities import capability
+from grafo_aprendizado import GrafoAprendizado
 from model_evidence import ModelEvidence
 from git_snapshot import read_snapshot, snapshot_digest
 import role_scores as rs  # v0.30.0 gerente de modelos por papel
@@ -1514,6 +1515,24 @@ class Engine:
                     result[provider]['model_capabilities']={n:self.providers.model_capability(provider,n) for n in result[provider]['models'] if n}
             return result
 
+    # Grafo de aprendizado: papel --provedor/modelo--> respondeu ou falhou. Sem prompts nem respostas.
+    def _learn(self,role,provider,model,destination,ok,call_id):
+        if self.path==':memory:': return
+        try:
+            graph=GrafoAprendizado(Path(self.path).with_name('grafo-aprendizado.sqlite'),'Arquiteto Infinity')
+            try: graph.registrar('papel:'+role,f'{provider}/{model}',destination,ok,evento_id=f'{Path(self.path).stem}-chamada-{call_id}')
+            finally: graph.fechar()
+        except Exception: pass  # aprender nunca interrompe um ciclo
+    def learning(self,role=None,limit=5):
+        graph=GrafoAprendizado(Path(self.path).with_name('grafo-aprendizado.sqlite'),'Arquiteto Infinity')
+        try:
+            roles=[role] if role else sorted({a['origem'][6:] for a in graph.arestas()})
+            return {'roles':{r:graph.sugerir('papel:'+r,limit) for r in roles},'events':graph.estatisticas()['eventos']}
+        finally: graph.fechar()
+    def learning_export(self):
+        graph=GrafoAprendizado(Path(self.path).with_name('grafo-aprendizado.sqlite'),'Arquiteto Infinity')
+        try: return graph.exportar_mnemos()
+        finally: graph.fechar()
     def _answer(self,p,aid,role,context,used=None,images=None):
         # Different provider for review where configured; local-only never transmits externally.
         order={'Planejador':['ollama','openai','gemini','claude'],'Especialista':['openai','claude','gemini','ollama'],'Revisor':['gemini','claude','openai','ollama']}.get(role,['openai','claude','gemini','ollama'])
@@ -1639,6 +1658,7 @@ class Engine:
                                 self.rate_wait[provider]=deadline; retry_deadlines.append(deadline)
                             else: self.rate_wait.pop(provider,None)
                     with self.db() as c: c.execute("UPDATE provider_calls SET status='Falhou',finished=?,error=? WHERE id=?",(time.time(),error,call_id))
+                    self._learn(role,provider,model,'falhou',False,call_id)
                     if not isinstance(e,ProviderError): raise
                     if provider=='ollama' and kind=='busy':
                         skip_local=True
@@ -1665,6 +1685,7 @@ class Engine:
                 with self.db() as c:
                     mid=c.execute('INSERT INTO messages(project,attempt,role,provider,model,content,created,duration) VALUES(?,?,?,?,?,?,?,?)',(p['id'],aid,role,provider,model,out,time.time(),time.monotonic()-t)).lastrowid
                     c.execute("UPDATE provider_calls SET status='Respondido',finished=?,message=? WHERE id=?",(time.time(),mid,call_id))
+                self._learn(role,provider,model,'respondeu',True,call_id)
                 return out,provider
         wait=max(1,math.ceil(min(retry_deadlines)-time.monotonic())) if retry_deadlines else 0
         raise ProviderError('; '.join(failures) or 'Nenhum motor autorizado e configurado','temporary_rate' if wait else '',wait)

@@ -5,7 +5,8 @@ from pathlib import Path
 ASSETS=('VERSION','ui/index.html','ui/app.js','ui/style.css','README.md','CHANGELOG.md',
         'docs/arquitetura.md','docs/documento-mestre.md','docs/ARQUITETURA_REFERENCIA_INFINITY.md')
 MODULES=('app.py','engine.py','deliveries.py','credential_vault.py','ollama_guard.py',
-         'model_capabilities.py','model_evidence.py','git_snapshot.py','database_backup.py','release_manifest.py')
+         'model_capabilities.py','model_evidence.py','git_snapshot.py','database_backup.py','release_manifest.py',
+         'grafo_aprendizado.py')
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
