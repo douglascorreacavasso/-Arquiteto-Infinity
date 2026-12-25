@@ -1,0 +1,18 @@
+# Arquiteto Infinity — R461 candidato role-board (25/12/2026)
+
+## Elegibilidade
+Fonte canônica Windows MVP textual v0.30.1 main baaa5b78ea3ce4e3c50bbbe7a462a7e748790a83. O aplicativo é orquestrador conversacional, não CAD; integração de provedores/LLMs é diferente de motor próprio de aprendizagem neural. A main tem grafo estatístico Wilson em grafo_aprendizado.py e heurística de score por papel em role_scores.py, ambas nativas. Lab contextual 801ff98358d3010a7de186b1891b4128af65381f fornece sugestão shadow, 8/8 vs 4/8 em fixture simulada, não pesos neurais nem promoção. Nenhum motor neural de aprendizado próprio confirmado. **Elegibilidade condicional**, sem treino novo, inferência externa, leitura de cofre/contas ou instalação.
+
+## Adaptação
+Quatro fábricas canônicas (sete arquivos verificados SHA/blob) conforme contrato R461 e fonte nativa pinada. Preflight metacognição, regras quatro valores, fórmula base+extra para contagem de papéis (ou skip explícito), receita DAG. Composição role-board→learning em históricos de chamadas sintéticos, com oracle independente de score e Wilson. Native Engine.role_board e Engine.learning reais, FakeProvider e NoVault; nenhuma leitura de SQL produtivo, chaves, prompts privados, nem alocação real de GPU/modelo. Fonte histórica do aplicativo intocada. 
+Atalho exato por revisão/source/payload/contexto de fixture; plan hash e fila duráveis antes de consulta nativa. Fase final conformidade da sequência real, rule gate, metacognição; grafo separado de coordenadas semânticas (etapas, papéis, candidatos) e peso suporte por provas únicas, shortlist consultiva, sem substituir ranking. Labels holdout/positive/negative distintos. WAL FULL, reinício não reexecuta trabalho, nenhum projeto real aberto. Não alegar grafo 3D visual homologado.
+
+## Provas
+- 8 casos treino e 8 holdout de projetos sintéticos disjuntos, mesmos históricos determinísticos de fixture: 10/10 gates; 7 negativas de autorização/tipagem, 0 native dispatch; unknown e conflict não permitidos; adulteração de plano recusada. Não é generalização de qualidade entre provedores reais nem histórico independente.
+- 16 planos, 24 recibos antes reinício (8 holdout,16 positivos), 8 nós únicos; holdout não aprendido, replay nativo fresco e sem crédito novo. Restart preserva recibos/graph e marca job interrompido, 0 chamadas nativas; SQLite integrity ok. Consultas nativas não chamam provedor.
+- Um ciclo Engine real separado com provedor fake: 3 chamadas simuladas, ciclo aceito e 3 eventos nativos do grafo; chamadas reais zero. 
+- 9/9 regressões Engine com fake provider/vault, rede proibida (102,87 s), SHA 5748cc66ad515a638b4e226be2df9c92bffaf868258c417f3d5b500df0352946.
+- p50/p95 ms: native raw 2,258/123,804; cold candidato 83,240/99,278; warm 78,023/83,045; holdout 78,581/78,893. Warm melhora 6,27%/16,35% vs cold, ainda muito mais lento que native p50. **Sem promessa de aceleração líquida.** Prova SHA fb254288baddc213de34e9aba6e630f8a75ff4b65b9f64cfe4705cd2aecdba. Não exercitado GUI.
+ 
+## Reproduzir local
+Checkout esparso Windows do commit pinado, módulos Python e testes; não incluir dados de %LOCALAPPDATA% ou binários. Pasta qa-r461/ contém adaptador e bancada; copiar apenas as sete fontes canônicas referidas em FACTORY-PINS.json para qa-r461/factory-sources/<dest> e manifesto para factory-sources/manifest.json. O adaptador valida SHA da fonte local (checkout Windows verificado) e blobs originais das fábricas. Python 3.12+ numpy, executar benchmark.py e regression.py em pasta candidata limpa. Não rodar em instalação existente, não passar credenciais nem dados reais. Nenhum instalador, atualização ou motor/peso promovido.
