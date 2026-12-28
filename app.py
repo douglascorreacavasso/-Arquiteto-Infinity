@@ -7,11 +7,13 @@ from deliveries import create_delivery
 from database_backup import create_backup
 from release_manifest import verify_assets
 from cain_feedback import CainFeedbackStore
+from cain_neural import CainNeuralStore
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
 if '--native-cain-self-test' in sys.argv and (os.environ.get('INFINITY_CAIN_QA')!='1' or not (Path(os.environ.get('LOCALAPPDATA',''))/'.infinity-cain-qa').is_file()):
     raise SystemExit('Autoteste nativo requer perfil sintético explicitamente marcado')
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
 cain_feedback=CainFeedbackStore(DATA/'cain-strategy-feedback.json')
+cain_neural=CainNeuralStore(DATA/'cain-r24-neural',BASE/'ui')
 # Prevent simultaneous processes from recovering or writing the same database.
 lockfile=open(DATA/'instance.lock','a+b')
 lockfile.seek(0); lockfile.write(b'0'); lockfile.flush(); lockfile.seek(0)
@@ -88,6 +90,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
             elif path=='/api/model-position': engine.set_model_position(int(d['id']),d['key'],d['x'],d['y']); result={'ok':True}
+            elif path=='/api/cain-neural-observe': result=cain_neural.record(d)
             elif path=='/api/cain-strategy-feedback':
                 if not isinstance(d,dict) or set(d)!={'scope','signature','verdict'}: raise ValueError('Feedback de estratégia inválido')
                 result={'entries':cain_feedback.record(d['scope'],d['signature'],d['verdict'])}

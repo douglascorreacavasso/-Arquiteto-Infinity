@@ -1,0 +1,54 @@
+{
+  "status": "PASS",
+  "version": "0.31.1",
+  "exe_sha": "6c0e9ef62c5cd1c78f2b0652d3b5e67f4f53aac65755833e2c55def0831f404b",
+  "installer_sha": "0b039264f068472e87e3d362bac545238fcb189f958a93ae37e9ebcc7e7d8519",
+  "source": "bac00f0968afd9c3586126ba7b1df2b10c40a86a",
+  "payload_files_verified": 151,
+  "backup_program_files": 115,
+  "backup_profile_files": 6,
+  "profile_byte_exact": true,
+  "logical_sqlite_integrity": true,
+  "prior_version": "0.31.0",
+  "shell_R2_preserved": true,
+  "production_profile_opened": false,
+  "shortcuts_present": true,
+  "prior_rollback_selftest": true,
+  "packaged_neural_qa": {
+    "samples": 3,
+    "initial_sha": "9bba00ea6603dea84a06872c7e65c21cf3193c7635f3468ab1c132d446f9424e",
+    "neural_score": {
+      "status": "cold_start"
+    },
+    "training": false,
+    "graph": {
+      "estados": 10,
+      "acoes": 9,
+      "arestas": 15,
+      "eventos": 23
+    }
+  },
+  "synthetic_native_qa": {
+    "ok": true,
+    "creative": true,
+    "dom": true,
+    "aria": true,
+    "header": true,
+    "frameless": true,
+    "round": true,
+    "resizeEdges": true,
+    "nativeResize": true,
+    "resizeBefore": [
+      1424,
+      861
+    ],
+    "resizeAfter": [
+      1100,
+      720
+    ],
+    "projectUnchanged": true,
+    "providerCalls": 0,
+    "dispatch": false,
+    "closeRequested": true
+  }
+}
