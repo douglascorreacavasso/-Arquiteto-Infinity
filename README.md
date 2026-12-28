@@ -1,4 +1,4 @@
-# ∞ Arquiteto Infinity — v0.30.1 (MVP experimental)
+# ∞ Arquiteto Infinity — v0.31.0 (MVP experimental)
 
 Orquestrador conversacional local independente para Windows, com interface Infinity Glass, Python, SQLite e pywebview. Integra Ollama, GPT, Gemini, Claude, Groq, OpenRouter, Kilo Gateway, Requesty, Z.AI, NVIDIA NIM, SambaNova e Ollama Cloud sem Codex obrigatório.
 
@@ -142,3 +142,7 @@ Quando um modelo Ollama estoura o tempo de 120 s, só ele fica em espera por 300
 
 ### V0.30.0 — Gerente de modelos por papel e tela em abas
 Abra a aba **Equipe e modelos** e clique em **Pré-testar modelos locais**. Cada papel mostra o modelo escolhido, a nota (0–100) e o motivo: respostas úteis no papel, tempo médio, ciclos aceitos e falhas de qualidade (vazio, curto, JSON inválido). A nota é recalculada a cada chamada com o histórico deste computador, então a escala melhora com o uso. **Remover da escala** tira o modelo do Arquiteto sem apagar do Ollama. A aba **Ao vivo** mostra cada agente numa raia. Cada ajuste tem um **?** que explica como funciona. A transparência agora vale para a janela inteira.
+
+## Planejamento consultivo CAIN
+
+Compare estratégias offline, sem iniciar agentes ou modelos. [Contrato e prova](docs/CAIN_ESTRATEGIAS.md).

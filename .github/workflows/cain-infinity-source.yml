@@ -1,0 +1,43 @@
+name: CAIN Infinity - prova consultiva
+on:
+  push:
+    branches: ['candidate/infinity-cain-strategy-20261228']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contratos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: echo 'c54cf06603c864e7dbb878e14e7794f2ea9273d86d38981059ad5af43388820c  ui/cain-infinity-planner.js' | sha256sum -c -
+      - run: node --test tests/cain-infinity.test.cjs
+      - run: python -m unittest tests.test_cain_feedback tests.test_security_release_backup tests.test_grafo_aprendizado -v
+  navegador-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install playwright psutil
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/qa_cain_infinity.py --output evidence-cain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infinity-cain-source-proof
+          path: |
+            evidence-cain/PROOF-UI.json
+            evidence-cain/UI/strategy-infinity.png
+          if-no-files-found: warn

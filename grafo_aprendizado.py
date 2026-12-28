@@ -51,10 +51,14 @@ class GrafoAprendizado:
             Path(self.caminho).parent.mkdir(parents=True, exist_ok=True)
         self._trava = threading.Lock()
         self._con = sqlite3.connect(self.caminho, check_same_thread=False)
-        self._con.execute("PRAGMA foreign_keys=ON")
-        if self.caminho != ":memory:":
-            self._con.execute("PRAGMA journal_mode=WAL")
-        self._criar()
+        try:
+            self._con.execute("PRAGMA foreign_keys=ON")
+            if self.caminho != ":memory:":
+                self._con.execute("PRAGMA journal_mode=WAL")
+            self._criar()
+        except BaseException:
+            self._con.close()  # release the handle when initialization fails, including corrupt DBs
+            raise
 
     # ---------- esquema ----------
     def _criar(self):
