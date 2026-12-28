@@ -3,10 +3,11 @@ import argparse, hashlib, json, re
 from pathlib import Path
 
 ASSETS=('VERSION','ui/index.html','ui/app.js','ui/style.css','README.md','CHANGELOG.md',
-        'docs/arquitetura.md','docs/documento-mestre.md','docs/ARQUITETURA_REFERENCIA_INFINITY.md')
+        'docs/arquitetura.md','docs/documento-mestre.md','docs/ARQUITETURA_REFERENCIA_INFINITY.md',
+        'docs/CAIN_ESTRATEGIAS.md','docs/CAIN_ESTRATEGIAS_HOLDOUT.json','ui/cain-infinity-planner.js','ui/cain-infinity-engine.js','ui/cain-infinity-ui.js','ui/cain-infinity.css')
 MODULES=('app.py','engine.py','deliveries.py','credential_vault.py','ollama_guard.py',
          'model_capabilities.py','model_evidence.py','git_snapshot.py','database_backup.py','release_manifest.py',
-         'grafo_aprendizado.py')
+         'grafo_aprendizado.py','cain_feedback.py','shell_window.py','cain_native_qa.py')
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

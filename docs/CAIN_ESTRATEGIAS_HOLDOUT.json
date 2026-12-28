@@ -1,0 +1,2576 @@
+{
+  "seed": 409608940,
+  "criterion": "synthetic fresh scenarios, equal task graphs and search budgets, exhaustive independent oracle, no dispatch, no post-holdout tuning",
+  "metrics": {
+    "64/critical": {
+      "cases": 18,
+      "oracleFeasible": 27,
+      "valid": 19,
+      "invalid": 0,
+      "optimal": 19,
+      "abstained": 8,
+      "work": 2916,
+      "scheduleWork": 320,
+      "ms": 16.611,
+      "macro": 0,
+      "uniqueSignatures": 14
+    },
+    "64/adaptive": {
+      "cases": 18,
+      "oracleFeasible": 27,
+      "valid": 19,
+      "invalid": 0,
+      "optimal": 19,
+      "abstained": 8,
+      "work": 3132,
+      "scheduleWork": 320,
+      "ms": 106.16,
+      "macro": 0,
+      "uniqueSignatures": 14
+    },
+    "300/critical": {
+      "cases": 18,
+      "oracleFeasible": 31,
+      "valid": 31,
+      "invalid": 0,
+      "optimal": 31,
+      "abstained": 6,
+      "work": 3222,
+      "scheduleWork": 546,
+      "ms": 13.35,
+      "macro": 0,
+      "uniqueSignatures": 28
+    },
+    "300/adaptive": {
+      "cases": 18,
+      "oracleFeasible": 31,
+      "valid": 31,
+      "invalid": 0,
+      "optimal": 31,
+      "abstained": 6,
+      "work": 3924,
+      "scheduleWork": 546,
+      "ms": 41.768,
+      "macro": 0,
+      "uniqueSignatures": 28
+    }
+  },
+  "rows": [
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 11,
+        "workLimit": 20,
+        "searchBudget": 64,
+        "seed": 4618608,
+        "specialists": 1,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 4.156900000000007,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 53.99549999999999,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 14,
+        "workLimit": 17,
+        "searchBudget": 64,
+        "seed": 1946393,
+        "specialists": 1,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 31,
+          "ms": 1.2381000000000313,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 31,
+          "ms": 12.6841,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 21,
+        "workLimit": 27,
+        "searchBudget": 64,
+        "seed": 7484425,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 31,
+          "ms": 1.3255999999999517,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "556ec8dabf4268b1ef4a7fc2d906c5e3ac4abeaab6bdfff8bc92a33506386b7b"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "ffa2ca9c2425909bb1b09b61600c806a3cd24ac07bee5eea918d2b10d77d648f"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 31,
+          "ms": 2.884900000000016,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "556ec8dabf4268b1ef4a7fc2d906c5e3ac4abeaab6bdfff8bc92a33506386b7b"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "ffa2ca9c2425909bb1b09b61600c806a3cd24ac07bee5eea918d2b10d77d648f"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 13,
+        "workLimit": 17,
+        "searchBudget": 64,
+        "seed": 8136971,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.37340000000000373,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.3876000000000204,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 21,
+        "workLimit": 32,
+        "searchBudget": 64,
+        "seed": 9380805,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 42,
+          "ms": 1.235900000000015,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "7d7aba81fee1b15dc07167ea0da3560a85efbef6db95c4db3ed70fd657bb9fb9"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "70a4fced60e24fe14583095c6976b1ac736d8b1ff26e1cf1bd293a79c7b7bc34"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 42,
+          "ms": 2.4577000000000453,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "7d7aba81fee1b15dc07167ea0da3560a85efbef6db95c4db3ed70fd657bb9fb9"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "70a4fced60e24fe14583095c6976b1ac736d8b1ff26e1cf1bd293a79c7b7bc34"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 12,
+        "workLimit": 18,
+        "searchBudget": 64,
+        "seed": 9744378,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.49130000000002383,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 4.2017999999999915,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 12,
+        "workLimit": 13,
+        "searchBudget": 64,
+        "seed": 7369340,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.34600000000000364,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.614399999999989,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 16,
+        "workLimit": 12,
+        "searchBudget": 64,
+        "seed": 7618323,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.6657000000000153,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.344599999999957,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 16,
+        "workLimit": 20,
+        "searchBudget": 64,
+        "seed": 5041412,
+        "specialists": 3,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 11,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 13,
+          "nodes": 26,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 28,
+          "ms": 1.0790000000000077,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "e99bc5501a32091a6651b9611090ed1ca6f10c569423d08c67f652b2ae8ad6a3"
+            },
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "7cf360a7b15cc8f8e12489ac6c1bd30ea111f0945c32402d19ef4fad9d6b4007"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 28,
+          "ms": 3.0271000000000186,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "e99bc5501a32091a6651b9611090ed1ca6f10c569423d08c67f652b2ae8ad6a3"
+            },
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "7cf360a7b15cc8f8e12489ac6c1bd30ea111f0945c32402d19ef4fad9d6b4007"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 23,
+        "workLimit": 29,
+        "searchBudget": 64,
+        "seed": 6876181,
+        "specialists": 3,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 38,
+          "ms": 1.6883000000000266,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 38,
+          "ms": 1.6873999999999683,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 24,
+        "workLimit": 19,
+        "searchBudget": 64,
+        "seed": 3608914,
+        "specialists": 3,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 38,
+          "ms": 0.694500000000005,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 38,
+          "ms": 1.903699999999958,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 17,
+        "workLimit": 31,
+        "searchBudget": 64,
+        "seed": 9003766,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 162,
+          "scheduleWork": 19,
+          "ms": 0.36129999999997153,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 174,
+          "scheduleWork": 19,
+          "ms": 2.6417999999999893,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "b42188f9ca32d034e7c8452e1f2c00b0fe05bfd608fac9307ced8a360338d662"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 25,
+        "workLimit": 29,
+        "searchBudget": 64,
+        "seed": 9033934,
+        "specialists": 1,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 31,
+          "ms": 1.2436999999999898,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 31,
+          "ms": 3.321900000000028,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 19,
+        "workLimit": 31,
+        "searchBudget": 64,
+        "seed": 8392902,
+        "specialists": 3,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 31,
+          "ms": 0.5244999999999891,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "6c1ccb6c41e5320b40eee181290fd47dce41e505b856a9d6654a3caf72dc2650"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "2553227a7edf9be733f619f00e8671f03fe5c28f88d58567c2e8c03bd60bbaff"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 31,
+          "ms": 1.815400000000011,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "6c1ccb6c41e5320b40eee181290fd47dce41e505b856a9d6654a3caf72dc2650"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "2553227a7edf9be733f619f00e8671f03fe5c28f88d58567c2e8c03bd60bbaff"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 24,
+        "workLimit": 29,
+        "searchBudget": 64,
+        "seed": 3343168,
+        "specialists": 3,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 162,
+          "scheduleWork": 31,
+          "ms": 0.5353999999999814,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 174,
+          "scheduleWork": 31,
+          "ms": 1.9261999999999944,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 10,
+        "workLimit": 30,
+        "searchBudget": 64,
+        "seed": 3370724,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.213799999999992,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.1947000000000116,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 8,
+        "workLimit": 15,
+        "searchBudget": 64,
+        "seed": 7735698,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.2149000000000001,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.0515000000000327,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 13,
+        "workLimit": 29,
+        "searchBudget": 64,
+        "seed": 1824469,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 162,
+          "scheduleWork": 0,
+          "ms": 0.22310000000004493,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 174,
+          "scheduleWork": 0,
+          "ms": 2.0194000000000187,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 15,
+        "workLimit": 23,
+        "searchBudget": 300,
+        "seed": 9633789,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 11,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 13,
+          "nodes": 26,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 44,
+          "ms": 0.9907000000000039,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "f03dd567ecaeba4d8f11fdcf7d6acd0521054ca043556f79e90f3e0537060f39"
+            },
+            {
+              "variant": "early",
+              "span": 13,
+              "total": 16,
+              "signature": "f6eeaaa87f301954e89f1c5ea47954fc00b1585735ce842e64130b7e9804d14d"
+            },
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "c806c71e6a28c07eb1cbf716accc60c2d425792c6d3e611b8c40478fbce30650"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 44,
+          "ms": 3.1433000000000106,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "f03dd567ecaeba4d8f11fdcf7d6acd0521054ca043556f79e90f3e0537060f39"
+            },
+            {
+              "variant": "early",
+              "span": 13,
+              "total": 16,
+              "signature": "f6eeaaa87f301954e89f1c5ea47954fc00b1585735ce842e64130b7e9804d14d"
+            },
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "c806c71e6a28c07eb1cbf716accc60c2d425792c6d3e611b8c40478fbce30650"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 16,
+        "workLimit": 20,
+        "searchBudget": 300,
+        "seed": 3839966,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 50,
+          "ms": 0.9424999999999955,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "93d779212105ab1acabd9a7a95d26828ab9ba36027de83700bd3be1b1ef1409e"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 50,
+          "ms": 2.365000000000009,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "93d779212105ab1acabd9a7a95d26828ab9ba36027de83700bd3be1b1ef1409e"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "standard",
+        "deadline": 22,
+        "workLimit": 31,
+        "searchBudget": 300,
+        "seed": 1070516,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 50,
+          "ms": 0.7806999999999675,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "93d779212105ab1acabd9a7a95d26828ab9ba36027de83700bd3be1b1ef1409e"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 50,
+          "ms": 3.1417000000000144,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "b01482dac0710adde554e59e5bb7978eaabd783546a22e0a7e0401de0d5b5fe5"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "1f1797ea8d88f39211017baffd6e8eacb708ca945394e3817bc400da095c4f94"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "93d779212105ab1acabd9a7a95d26828ab9ba36027de83700bd3be1b1ef1409e"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 19,
+        "workLimit": 33,
+        "searchBudget": 300,
+        "seed": 1477125,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 59,
+          "ms": 0.9566000000000372,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "f46e98538d2b688a1ee55dbad0831363b500b0f0170d53d2f15a52f550f87afe"
+            },
+            {
+              "variant": "early",
+              "span": 17,
+              "total": 21,
+              "signature": "b99ef747315b387882970fbd0b0dd56ab413ba3c7b091715d699306140c015f2"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "7d7aba81fee1b15dc07167ea0da3560a85efbef6db95c4db3ed70fd657bb9fb9"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 59,
+          "ms": 2.8845000000000027,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 15,
+              "total": 19,
+              "signature": "f46e98538d2b688a1ee55dbad0831363b500b0f0170d53d2f15a52f550f87afe"
+            },
+            {
+              "variant": "early",
+              "span": 17,
+              "total": 21,
+              "signature": "b99ef747315b387882970fbd0b0dd56ab413ba3c7b091715d699306140c015f2"
+            },
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "7d7aba81fee1b15dc07167ea0da3560a85efbef6db95c4db3ed70fd657bb9fb9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 18,
+        "workLimit": 26,
+        "searchBudget": 300,
+        "seed": 2380271,
+        "specialists": 1,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.5277000000000953,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.713100000000054,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "software",
+        "depth": "deep",
+        "deadline": 11,
+        "workLimit": 18,
+        "searchBudget": 300,
+        "seed": 7026409,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.29670000000010077,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.5936999999998989,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 17,
+        "workLimit": 17,
+        "searchBudget": 300,
+        "seed": 8683615,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 50,
+          "ms": 1.7526000000000295,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "4aa59ac41df440c4da8024d8665fe991f7a3d0532649ede9a36afcc798ca5b50"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "ef563e3689a1123848cc66ebac2e6574c12b6673c517252c78f654374f9681e3"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "91300951e83348e661b6294f4a60ee45c38ded40613ee261bbc3d1604e8136ed"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 50,
+          "ms": 2.925100000000043,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "4aa59ac41df440c4da8024d8665fe991f7a3d0532649ede9a36afcc798ca5b50"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "ef563e3689a1123848cc66ebac2e6574c12b6673c517252c78f654374f9681e3"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "91300951e83348e661b6294f4a60ee45c38ded40613ee261bbc3d1604e8136ed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 27,
+        "workLimit": 25,
+        "searchBudget": 300,
+        "seed": 8951615,
+        "specialists": 3,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 50,
+          "ms": 1.011700000000019,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "7cf360a7b15cc8f8e12489ac6c1bd30ea111f0945c32402d19ef4fad9d6b4007"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "53493103aba14d4c7a90ea6233e2a39af2183d18ec37632f196a74eb3085c54c"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "a0e0399f7606c5f36d144b15b237394778018b8074bf884765af03776d29f402"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 50,
+          "ms": 2.4145999999999503,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "7cf360a7b15cc8f8e12489ac6c1bd30ea111f0945c32402d19ef4fad9d6b4007"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "53493103aba14d4c7a90ea6233e2a39af2183d18ec37632f196a74eb3085c54c"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "a0e0399f7606c5f36d144b15b237394778018b8074bf884765af03776d29f402"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "standard",
+        "deadline": 22,
+        "workLimit": 14,
+        "searchBudget": 300,
+        "seed": 7761444,
+        "specialists": 3,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 179,
+          "scheduleWork": 31,
+          "ms": 0.6091000000000122,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "f7c6c45a144478fbaeaab6ad427c2472ca34e272a346fe5c1e42ba233b028f87"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "4eb543548577e7528d655cfc132c84ca9d8883e05927c87798bbe8b9d2f2c256"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 2,
+          "invalid": 0,
+          "optimal": 2,
+          "work": 218,
+          "scheduleWork": 31,
+          "ms": 1.9457000000001017,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "f7c6c45a144478fbaeaab6ad427c2472ca34e272a346fe5c1e42ba233b028f87"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "4eb543548577e7528d655cfc132c84ca9d8883e05927c87798bbe8b9d2f2c256"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 14,
+        "workLimit": 19,
+        "searchBudget": 300,
+        "seed": 7351249,
+        "specialists": 3,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.6828000000000429,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.5942000000000007,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 8,
+        "workLimit": 14,
+        "searchBudget": 300,
+        "seed": 2220076,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.42190000000005057,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.5050999999999704,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "civil",
+        "depth": "deep",
+        "deadline": 25,
+        "workLimit": 22,
+        "searchBudget": 300,
+        "seed": 1288327,
+        "specialists": 2,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 67,
+          "ms": 0.9349999999999454,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "a056d76ae9f4c91231bb16cf046b4f8ab02058486ae250f1b4554e89552c401b"
+            },
+            {
+              "variant": "early",
+              "span": 21,
+              "total": 21,
+              "signature": "7750a5fdfae37e0f2797b4697149c93d5d25c0fe7e2722437faaff9cc2805bf3"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 67,
+          "ms": 6.005800000000022,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "6505139c82de63fda6267b58aca05c14f391414b6a163381ed984b390247c0ce"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "a056d76ae9f4c91231bb16cf046b4f8ab02058486ae250f1b4554e89552c401b"
+            },
+            {
+              "variant": "early",
+              "span": 21,
+              "total": 21,
+              "signature": "7750a5fdfae37e0f2797b4697149c93d5d25c0fe7e2722437faaff9cc2805bf3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 11,
+        "workLimit": 29,
+        "searchBudget": 300,
+        "seed": 6983642,
+        "specialists": 3,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 11,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 13,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 179,
+          "scheduleWork": 14,
+          "ms": 0.43600000000003547,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "c88beeca3331a1305af1811e777a64bb0cb3460624ffd4a8f2f2b63fb8961c64"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 218,
+          "scheduleWork": 14,
+          "ms": 1.7958999999999605,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "c88beeca3331a1305af1811e777a64bb0cb3460624ffd4a8f2f2b63fb8961c64"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 12,
+        "workLimit": 33,
+        "searchBudget": 300,
+        "seed": 6871681,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 11,
+          "nodes": 22,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 13,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 179,
+          "scheduleWork": 14,
+          "ms": 0.4312999999999647,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "816157c247638e2debd784c89439f2a3f32df5a3a124a8d17986af4259ce6a44"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 1,
+          "invalid": 0,
+          "optimal": 1,
+          "work": 218,
+          "scheduleWork": 14,
+          "ms": 1.911100000000033,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "parallel",
+              "span": 11,
+              "total": 14,
+              "signature": "816157c247638e2debd784c89439f2a3f32df5a3a124a8d17986af4259ce6a44"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "standard",
+        "deadline": 22,
+        "workLimit": 27,
+        "searchBudget": 300,
+        "seed": 738043,
+        "specialists": 1,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 14,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 14,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 16,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 50,
+          "ms": 1.234899999999925,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "3cbeaa43c1a5bcaf30d9de556372d764957888f30ffe43673419996903c78a54"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 50,
+          "ms": 2.13130000000001,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 14,
+              "total": 14,
+              "signature": "ae9c3478113e339389df195471560a4843228a5b8c148abcde3c8a8ca3f06e85"
+            },
+            {
+              "variant": "parallel",
+              "span": 14,
+              "total": 14,
+              "signature": "af3fe424e445ac75b75e7b9f9d3cbf2eb64d004458ff78e8d8c96b4aa95b29aa"
+            },
+            {
+              "variant": "early",
+              "span": 16,
+              "total": 16,
+              "signature": "3cbeaa43c1a5bcaf30d9de556372d764957888f30ffe43673419996903c78a54"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 13,
+        "workLimit": 12,
+        "searchBudget": 300,
+        "seed": 645639,
+        "specialists": 2,
+        "parallel": 3,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.27930000000003474,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.3740000000000236,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 25,
+        "workLimit": 27,
+        "searchBudget": 300,
+        "seed": 7616762,
+        "specialists": 1,
+        "parallel": 1,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": true
+        },
+        "parallel": {
+          "optimal": 19,
+          "nodes": 17,
+          "feasible": true
+        },
+        "early": {
+          "optimal": 21,
+          "nodes": 21,
+          "feasible": true
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 179,
+          "scheduleWork": 67,
+          "ms": 0.764699999999948,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "00eed4dc410ecc91e3169d85d117212a7797db06456d6a9fd3c23e6a02243e21"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "b090487d8a00cb64ddba676decb9292b9474d5f82b01de65567e5715720e44df"
+            },
+            {
+              "variant": "early",
+              "span": 21,
+              "total": 21,
+              "signature": "ffdd8d2f3f54608e16ab44d8de651bb253a38f957efcae55fccbd7dc0af05e07"
+            }
+          ]
+        },
+        "adaptive": {
+          "valid": 3,
+          "invalid": 0,
+          "optimal": 3,
+          "work": 218,
+          "scheduleWork": 67,
+          "ms": 1.901200000000017,
+          "macro": 0,
+          "variants": [
+            {
+              "variant": "linear",
+              "span": 19,
+              "total": 19,
+              "signature": "00eed4dc410ecc91e3169d85d117212a7797db06456d6a9fd3c23e6a02243e21"
+            },
+            {
+              "variant": "parallel",
+              "span": 19,
+              "total": 19,
+              "signature": "b090487d8a00cb64ddba676decb9292b9474d5f82b01de65567e5715720e44df"
+            },
+            {
+              "variant": "early",
+              "span": 21,
+              "total": 21,
+              "signature": "ffdd8d2f3f54608e16ab44d8de651bb253a38f957efcae55fccbd7dc0af05e07"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "brief": {
+        "domain": "research",
+        "depth": "deep",
+        "deadline": 11,
+        "workLimit": 27,
+        "searchBudget": 300,
+        "seed": 5784429,
+        "specialists": 3,
+        "parallel": 2,
+        "method": "critical"
+      },
+      "oracle": {
+        "linear": {
+          "optimal": 19,
+          "nodes": 14,
+          "feasible": false
+        },
+        "parallel": {
+          "optimal": 15,
+          "nodes": 22,
+          "feasible": false
+        },
+        "early": {
+          "optimal": 17,
+          "nodes": 26,
+          "feasible": false
+        }
+      },
+      "methods": {
+        "critical": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 179,
+          "scheduleWork": 0,
+          "ms": 0.296100000000024,
+          "macro": 0,
+          "variants": []
+        },
+        "adaptive": {
+          "valid": 0,
+          "invalid": 0,
+          "optimal": 0,
+          "work": 218,
+          "scheduleWork": 0,
+          "ms": 1.4222999999999502,
+          "macro": 0,
+          "variants": []
+        }
+      }
+    }
+  ]
+}

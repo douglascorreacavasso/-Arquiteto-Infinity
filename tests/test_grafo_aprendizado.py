@@ -43,4 +43,13 @@ class LearningGraphTests(unittest.TestCase):
             finally: e.pool.shutdown()
 
 
+    def test_corrupt_graph_constructor_releases_handle(self):
+        import sqlite3
+        from grafo_aprendizado import GrafoAprendizado
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'corrupt.sqlite'; raw=b'corrupt-fixture'*200; p.write_bytes(raw)
+            with self.assertRaises(sqlite3.DatabaseError): GrafoAprendizado(p,'fixture')
+            self.assertEqual(p.read_bytes(),raw)
+            p.rename(Path(tmp)/'preserved.sqlite')
+
 if __name__=='__main__': unittest.main()

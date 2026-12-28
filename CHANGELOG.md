@@ -1,3 +1,8 @@
+## 0.31.0 — Planejamento consultivo CAIN
+
+- Estratégias benignas verificadas, DAG, agenda e memória separada; nenhuma chamada de modelo ou despacho.
+- Shell Windows R2 aprovado preservado e ícone original fixado.
+
 ## 0.30.1 — 2026-12-16
 - Trava de recursos (`resource_guard.py`): nenhum modelo local carrega — execução, pré-teste ou botão Testar — sem antes medir RAM e VRAM. Teto: 80% da RAM e 90% da VRAM do PC, descontando o que os outros programas usam. Modelo maior que o teto sai da escala com o motivo; modelo que não cabe naquele momento espera ou é trocado por um menor. Com memória apertada o modelo é descarregado logo após a resposta e o contexto cai para 4096. Nunca encerra processos de terceiros. Causa: pré-teste de 16/12 carregou llama3.1:70b (~40 GB) e travou o PC.
 - Novo endpoint `GET /api/resources` (uso de RAM/VRAM e modelos que não cabem).

@@ -1,0 +1,91 @@
+name: Infinity Windows candidato CAIN
+on:
+  push:
+    branches: ['candidate/infinity-cain-strategy-20261228']
+    paths:
+      - 'app.py'
+      - 'VERSION'
+      - 'ui/**'
+      - 'shell_window.py'
+      - 'cain_feedback.py'
+      - 'cain_native_qa.py'
+      - 'grafo_aprendizado.py'
+      - 'release_manifest.py'
+      - 'packaging/**'
+      - 'scripts/qa_upgrade_db.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-source-probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt
+      - name: Real app, R2 controls and CSP in marked QA profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qa = Join-Path $env:RUNNER_TEMP 'infinity-cain-native-source'
+          New-Item -ItemType Directory -Path $qa -Force | Out-Null
+          Set-Content (Join-Path $qa '.infinity-cain-qa') 'synthetic'
+          $env:LOCALAPPDATA = $qa
+          $env:INFINITY_CAIN_QA = '1'
+          New-Item -ItemType Directory -Path build/native-source -Force | Out-Null
+          $p = Start-Process -FilePath python -ArgumentList 'app.py','--native-cain-self-test' -PassThru -WindowStyle Hidden
+          if (!$p.WaitForExit(150000)) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; throw 'Native source timeout in disposable CI' }
+          $report = Join-Path $qa 'ArquitetoInfinity/native-cain-self-test.json'
+          if (Test-Path $report) { Copy-Item $report build/native-source/report.json }
+          if (Test-Path "$report.png") { Copy-Item "$report.png" build/native-source/window.png }
+          if ($p.ExitCode -ne 0 -or !(Test-Path $report)) { throw "Native source failure: $($p.ExitCode)" }
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          if (!$r.ok -or !$r.creative -or !$r.closeRequested -or $r.providerCalls -ne 0 -or $r.dispatch) { throw 'Native source validation failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infinity-cain-native-source
+          path: build/native-source/
+          if-no-files-found: warn
+  installer:
+    needs: native-source-probe
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/cain-infinity.test.cjs
+      - run: python -m unittest discover -s tests -v
+      - name: Prepare Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' } }
+      - name: Official installer build, no publication
+        shell: pwsh
+        run: ./packaging/build.ps1
+      - name: Clean install, repair, uninstall via existing smoke
+        shell: pwsh
+        run: ./packaging/smoke.ps1
+      - name: Upgrade official 0.30.1, native candidate and payload verification
+        shell: pwsh
+        run: ./packaging/cain-upgrade-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infinity-cain-windows-installer
+          path: |
+            build/installer/ArquitetoInfinity-Setup.exe
+            build/release.json
+            build/cain-proof/
+          if-no-files-found: warn

@@ -6,8 +6,12 @@ from engine import Engine, ProviderError, github_repo
 from deliveries import create_delivery
 from database_backup import create_backup
 from release_manifest import verify_assets
+from cain_feedback import CainFeedbackStore
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent))
+if '--native-cain-self-test' in sys.argv and (os.environ.get('INFINITY_CAIN_QA')!='1' or not (Path(os.environ.get('LOCALAPPDATA',''))/'.infinity-cain-qa').is_file()):
+    raise SystemExit('Autoteste nativo requer perfil sintético explicitamente marcado')
 DATA=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'ArquitetoInfinity'; DATA.mkdir(parents=True,exist_ok=True)
+cain_feedback=CainFeedbackStore(DATA/'cain-strategy-feedback.json')
 # Prevent simultaneous processes from recovering or writing the same database.
 lockfile=open(DATA/'instance.lock','a+b')
 lockfile.seek(0); lockfile.write(b'0'); lockfile.flush(); lockfile.seek(0)
@@ -40,12 +44,14 @@ class Handler(BaseHTTPRequestHandler):
     def authorized(self): return self.headers.get('X-Infinity-Token')==token
     def do_GET(self):
         path=urlsplit(self.path).path; q=parse_qs(urlsplit(self.path).query)
-        if path in ('/','/style.css','/app.js'):
-            f={'/':'index.html','/style.css':'style.css','/app.js':'app.js'}[path]; self.send((BASE/'ui'/f).read_bytes(),{'/':'text/html; charset=utf-8','/style.css':'text/css','/app.js':'application/javascript'}[path]); return
+        static={'/':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css'),'/app.js':('app.js','application/javascript'),'/cain-infinity-planner.js':('cain-infinity-planner.js','application/javascript'),'/cain-infinity-engine.js':('cain-infinity-engine.js','application/javascript'),'/cain-infinity-ui.js':('cain-infinity-ui.js','application/javascript'),'/cain-infinity.css':('cain-infinity.css','text/css')}
+        if path in static:
+            f,typ=static[path]; self.send((BASE/'ui'/f).read_bytes(),typ); return
         if not self.authorized(): self.send({'error':'Acesso negado'},status=403); return
         try:
             if path=='/api/projects': result=engine.projects()
             elif path=='/api/queue': result=engine.queue_status()
+            elif path=='/api/cain-strategy-feedback': result={'entries':cain_feedback.list(q['scope'][0])}
             elif path=='/api/final-report': result=engine.final_report(int(q['id'][0]))
             elif path=='/api/feedback-image':
                 mime,raw=engine.feedback_image(int(q['id'][0]),int(q['feedback'][0])); self.send(raw,mime); return
@@ -82,6 +88,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not url: raise ValueError('Link não disponível')
                 webbrowser.open(url); result={'ok':True}
             elif path=='/api/model-position': engine.set_model_position(int(d['id']),d['key'],d['x'],d['y']); result={'ok':True}
+            elif path=='/api/cain-strategy-feedback':
+                if not isinstance(d,dict) or set(d)!={'scope','signature','verdict'}: raise ValueError('Feedback de estratégia inválido')
+                result={'entries':cain_feedback.record(d['scope'],d['signature'],d['verdict'])}
             elif path=='/api/feedback': result=engine.send_feedback(int(d['id']),d['body'],d.get('extra_cycles',0),d.get('image'),d.get('until_review',False))
             elif path=='/api/queue-start': result=engine.start_many(d['ids'])
             elif path=='/api/queue-pause': result=engine.pause_many(d['ids'])
@@ -147,7 +156,7 @@ def main():
             import webview
             from webview.platforms import edgechromium
             base_url=url.split('#',1)[0]
-            for path in ('','style.css','app.js'):
+            for path in ('','style.css','app.js','cain-infinity-planner.js','cain-infinity-engine.js','cain-infinity-ui.js','cain-infinity.css'):
                 with urllib.request.urlopen(base_url+path,timeout=10) as response:
                     if not response.read(): raise RuntimeError('Recurso de interface vazio')
             req=urllib.request.Request(base_url+'api/projects',headers={'X-Infinity-Token':token})
@@ -184,12 +193,22 @@ def main():
             import webview
             import window_chrome
             window_chrome.set_app_id()
-            window=webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650),background_color='#061122')
+            import shell_window
+            native_probe='--native-cain-self-test' in sys.argv
+            if native_probe:
+                import cain_native_qa
+                fixture=cain_native_qa.prepare(engine)
+            window=webview.create_window('Arquiteto Infinity',url,width=1440,height=900,min_size=(900,650),background_color='#061122',**shell_window.options())
+            shell=shell_window.attach(window)
             def chrome():
                 try: window_chrome.apply(BASE)
                 except Exception: pass
             window.events.shown+=chrome
-            webview.start(gui='edgechromium' if os.name=='nt' else None)
+            if native_probe:
+                report=DATA/'native-cain-self-test.json'
+                webview.start(lambda: cain_native_qa.run(window,shell,engine,fixture,report),gui='edgechromium' if os.name=='nt' else None,private_mode=True)
+                if not report.is_file() or not json.loads(report.read_text(encoding='utf8')).get('ok'): raise RuntimeError('Autoteste nativo do CAIN falhou')
+            else: webview.start(gui='edgechromium' if os.name=='nt' else None)
     except KeyboardInterrupt: pass
     finally: engine.close_recovery(); server.shutdown(); engine.pool.shutdown(wait=True,cancel_futures=True)
 if __name__=='__main__': main()
