@@ -50,9 +50,25 @@ if(shell){document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Spac
             result['min']=shell.native.WindowState==FormWindowState.Minimized
         window.run_js("document.querySelector('[data-action=min]').click()");time.sleep(.7);shell._ui(mincheck);window.restore();time.sleep(.3)
         # Programmatic native resize and move plus actual hit-test binding; no claim of physical mouse drag.
-        window.resize(1100,720);time.sleep(.5)
+        target=[]
+        def choose_resize():
+            from System.Windows.Forms import Screen
+            n=shell.native;area=Screen.FromHandle(n.Handle).WorkingArea;scale=float(getattr(n,'_scale',float(getattr(n,'DeviceDpi',96))/96))
+            max_w=int((area.Width-32)/scale);max_h=int((area.Height-32)/scale)
+            if max_w<900 or max_h<650:raise RuntimeError(f'Área de trabalho insuficiente para resize: {area.Width}x{area.Height}, escala {scale}')
+            w=min(1100,max_w);h=min(720,max_h);before=[int(n.Width),int(n.Height)]
+            if abs(before[0]-int(w*scale))<8 and abs(before[1]-int(h*scale))<8:
+                if w>=930:w-=30
+                elif h>=680:h-=30
+                elif w+20<=max_w:w+=20
+                elif h+20<=max_h:h+=20
+                else:raise RuntimeError('Sem margem de redimensionamento no ambiente QA')
+            target.extend([w,h,scale]);result['resizeBefore']=before;result['resizeWorkarea']=[int(area.Width),int(area.Height)];result['resizeRequestedLogical']=[w,h];result['resizeScale']=scale
+        shell._ui(choose_resize)
+        window.resize(target[0],target[1]);time.sleep(.7)
         def resized():
-            n=shell.native;result['nativeResize']=n.Width==1100 and n.Height==720 and n.Region is not None
+            n=shell.native;after=[int(n.Width),int(n.Height)];result['resizeAfter']=after;expected=[int(target[0]*target[2]),int(target[1]*target[2])]
+            result['nativeResize']=after!=result['resizeBefore'] and all(abs(a-b)<=3 for a,b in zip(after,expected)) and n.Region is not None
         shell._ui(resized)
         def screenshot():
             import ctypes
