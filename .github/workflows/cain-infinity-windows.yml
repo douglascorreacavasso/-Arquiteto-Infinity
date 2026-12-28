@@ -2,6 +2,17 @@ name: Infinity Windows candidato CAIN
 on:
   push:
     branches: ['candidate/infinity-cain-strategy-20261228']
+    paths:
+      - 'app.py'
+      - 'VERSION'
+      - 'ui/**'
+      - 'shell_window.py'
+      - 'cain_feedback.py'
+      - 'cain_native_qa.py'
+      - 'grafo_aprendizado.py'
+      - 'release_manifest.py'
+      - 'packaging/**'
+      - 'scripts/qa_upgrade_db.py'
   workflow_dispatch:
 permissions:
   contents: read

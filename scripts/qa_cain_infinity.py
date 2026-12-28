@@ -4,7 +4,10 @@ from playwright.sync_api import sync_playwright,expect
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);args=parser.parse_args();B=Path(args.output).resolve();assert not B.exists();B.mkdir(parents=True);S=Path(__file__).resolve().parent.parent;Q=B/'UI';Q.mkdir();QA=B/'DATA';assert not QA.exists();
 if os.name=='nt' and not os.environ.get('CI'):
  assert psutil.virtual_memory().available>=10.5*2**30 and psutil.cpu_percent(1)<55;assert not any((p.info['name'] or '').lower()=='arquitetoInfinity.exe'.lower() for p in psutil.process_iter(['name']));p=psutil.Process();p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS);p.cpu_affinity(p.cpu_affinity()[:1]);
-browser_env={k:v for k,v in os.environ.items() if not any(x in k.upper() for x in ('API_KEY','API_TOKEN','INFINITY_','OLLAMA_','OPENAI_','GEMINI_','ANTHROPIC_','GROQ_','OPENROUTER_'))};os.environ['LOCALAPPDATA']=str(QA/'Local');os.environ['APPDATA']=str(QA/'Roaming');os.environ['USERPROFILE']=str(QA/'User');os.environ['HOME']=str(QA/'User');
+browser_env={k:v for k,v in os.environ.items() if not any(x in k.upper() for x in ('API_KEY','API_TOKEN','INFINITY_','OLLAMA_','OPENAI_','GEMINI_','ANTHROPIC_','GROQ_','OPENROUTER_'))};
+if os.name!='nt':
+ os.environ.setdefault('PLAYWRIGHT_BROWSERS_PATH',str(Path.home()/'.cache/ms-playwright'));browser_env['PLAYWRIGHT_BROWSERS_PATH']=os.environ['PLAYWRIGHT_BROWSERS_PATH']
+os.environ['LOCALAPPDATA']=str(QA/'Local');os.environ['APPDATA']=str(QA/'Roaming');os.environ['USERPROFILE']=str(QA/'User');os.environ['HOME']=str(QA/'User');
 for k in list(os.environ):
  if any(x in k.upper() for x in ('API_KEY','API_TOKEN','INFINITY_','OLLAMA_','OPENAI_','GEMINI_','ANTHROPIC_','GROQ_','OPENROUTER_','NVIDIA_','SAMBANOVA_','KILO_','REQUESTY_','MISTRAL_')):os.environ.pop(k,None)
 sys.path.insert(0,str(S));import engine
